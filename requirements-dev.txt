@@ -1,0 +1,2 @@
+# Isolated test runtime; never install into a running HA environment.
+homeassistant==2026.12.1

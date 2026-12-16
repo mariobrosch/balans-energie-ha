@@ -1,0 +1,100 @@
+{
+  "title": "Balans Energie",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Balans Energie (dashboard)",
+        "description": "Home Assistant stores your credentials locally for automatic login. The imbalance value is not a verified contract rate. Leave blank to detect the installation at login.",
+        "data": {
+          "email": "Email",
+          "password": "Password",
+          "installation": "Installation ID"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Sign in again",
+        "data": {
+          "password": "Password"
+        }
+      },
+      "reconfigure": {
+        "title": "Installation ID",
+        "description": "Leave blank to detect the installation at login.",
+        "data": {
+          "installation": "Installation ID"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Login failed. Check your credentials.",
+      "live_unavailable": "Dashboard unavailable.",
+      "invalid_prices": "Unexpected price format.",
+      "rate_limited": "Try again later.",
+      "invalid_installation": "Use only letters, numbers, hyphens and underscores."
+    },
+    "abort": {
+      "already_configured": "Source already configured.",
+      "reauth_successful": "Signed in again.",
+      "dashboard_only": "Only the dashboard uses an installation ID."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "last_update": {
+        "name": "Last successful update"
+      },
+      "price_count": {
+        "name": "Quarters with import imbalance value"
+      },
+      "onbalans_import": {
+        "name": "Import imbalance (raw value)"
+      },
+      "last_import": {
+        "name": "Last known import imbalance"
+      },
+      "price_age": {
+        "name": "Price age"
+      },
+      "average_import_24h": {
+        "name": "Average import price (last 24 hours)"
+      },
+      "average_export_24h": {
+        "name": "Average export price (last 24 hours)"
+      },
+      "matched_price_24h": {
+        "name": "Purchase price of sold energy (last 24 hours)"
+      },
+      "highest_export_24h": {
+        "name": "Highest export price (last 24 hours)"
+      },
+      "lowest_import_24h": {
+        "name": "Lowest import price (last 24 hours)"
+      },
+      "import_energy_24h": {
+        "name": "Imported energy (last 24 hours)"
+      },
+      "export_energy_24h": {
+        "name": "Exported energy (last 24 hours)"
+      },
+      "matched_energy_24h": {
+        "name": "Matched energy (last 24 hours)"
+      }
+    },
+    "binary_sensor": {
+      "connection": {
+        "name": "Connection"
+      }
+    }
+  },
+  "services": {
+    "compare_prices": {
+      "name": "Compare price sources",
+      "description": "Compare the current quarter with a synchronization request.",
+      "fields": {
+        "installation": {
+          "name": "Installation ID"
+        }
+      }
+    }
+  }
+}

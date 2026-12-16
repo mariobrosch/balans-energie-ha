@@ -1,0 +1,232 @@
+/** Balans Energie – standalone Home Assistant card. */
+const tag = "balans-energie-card";
+const defaults = { mode: "standard", show_summary: true };
+const quarter = 900000;
+const clock = new Intl.DateTimeFormat("nl-NL", {
+  timeZone: "Europe/Amsterdam", hour: "2-digit", minute: "2-digit",
+});
+const period = t => clock.format(t) + " – " + clock.format(t + quarter);
+const numeric = value => value != null && value !== "" && Number.isFinite(+value) ? +value : null;
+
+function sources(hass) {
+  const groups = new Map();
+  for (const entity of Object.values(hass?.states || {})) {
+    const { balans_entry: id, balans_key: key } = entity.attributes;
+    if (!id || !key) continue;
+    if (!groups.has(id)) groups.set(id, new Map());
+    groups.get(id).set(key, entity);
+  }
+  return groups;
+}
+
+function sourceName(id, groups) {
+  return groups.size > 1 ? "Dashboard " + ([...groups.keys()].indexOf(id) + 1) : "Live · onbalans";
+}
+
+function defaultSource(groups) {
+  return groups.keys().next().value;
+}
+
+function imbalanceView(data, chart, label, now) {
+  const current = data.get("onbalans_import"), last = data.get("last_import");
+  const start = Date.parse(current?.attributes.period_start);
+  const recent = Date.parse(last?.attributes.period_start);
+  const value = start <= now && now < start + quarter ? numeric(current.state) : null;
+  const previous = numeric(last?.state), age = numeric(data.get("price_age")?.state);
+  const raw = v => v === null ? "—" : v.toFixed(5).replace(".",",");
+  const status = [];
+  if (data.get("connection")?.state === "off") status.push("Verbinding verbroken");
+  else if (value === null) status.push("Geen waarde voor dit kwartier");
+  else {
+    if (current.attributes.provisional === true) status.push("Voorlopig");
+    if (current.attributes.fresh === false) status.push("Niet recent");
+  }
+  const end = Math.floor(now/quarter)*quarter + quarter;
+  const from = end - 96*quarter;
+  const history = data.get("price_count")?.attributes.history || [];
+  const rows = history.map(p=>({t:Date.parse(p.start),v:numeric(p.value)}))
+    .filter(p=>p.t>=from && p.t<end && p.v!==null);
+  const max = Math.max(0,...rows.map(p=>p.v)), min = Math.min(0,...rows.map(p=>p.v));
+  const y = v => 124-112*(v-min)/(max-min||1);
+  const bars = rows.map(({t,v})=>
+    `<rect x="${(t-from)/quarter*10+1}" width="8" y="${Math.min(y(v),y(0))}"
+      height="${Math.max(1,Math.abs(y(v)-y(0)))}" fill="var(--${v<0?"neg":"accent"})">
+      <title>${period(t)} · ${raw(v)}</title></rect>`).join("");
+  const plot = !chart ? "" : `<div class="detail">Afgelopen 24 uur · ${rows.length} van 96 kwartieren</div>
+    <svg viewBox="0 0 960 136" preserveAspectRatio="none" role="img" aria-label="Onbalanswaarden van de afgelopen 24 uur">
+    <path d="M0 ${y(0)}H960" stroke="currentColor" opacity=".4"/>${bars}</svg>
+    <div class="axis">${[0,6,12,18,24].map(h=>`<span>${clock.format(from+h*3600000)}</span>`).join("")}</div>`;
+  return `<header><span class="title">Balans Energie</span><small class="badge">${label}</small></header>
+    <div class="prices"><div><small>Nu · ${period(end-quarter)}</small><strong>${raw(value)}</strong>
+    <small>${status.join(" · ")}</small></div>
+    <div><small>Laatst bekend</small><strong>${raw(previous)}</strong>
+    <small>${Number.isFinite(recent)?period(recent):""}${age===null?"":" · "+age+" min oud"}</small></div></div>
+    ${plot}<p><small>Ruwe onbalanswaarde voor afname · Geen contracttarief</small></p>`;
+}
+
+function summaryView(data) {
+  const value = key => numeric(data.get(key + "_24h")?.state);
+  const number = new Intl.NumberFormat("nl-NL", {minimumFractionDigits:2, maximumFractionDigits:5});
+  const item = (label, key, energyKey) => {
+    const price = value(key);
+    const energy = energyKey ? value(energyKey) : null;
+    return `<div><small>${label}</small>
+      <b>${price === null ? "—" : "€ " + number.format(price) + "/kWh"}</b>
+      ${energyKey ? "<small>" + (energy === null ? "—" : number.format(energy) + " kWh") + "</small>" : ""}
+    </div>`;
+  };
+  return `<section class="summary"><h3>Prijzen afgelopen 24 uur</h3>
+    <div class="summary-grid">
+      ${item("Gemiddelde inkoopprijs","average_import","import_energy")}
+      ${item("Gemiddelde exportprijs","average_export","export_energy")}
+      ${item("Laagste inkoopprijs","lowest_import")}
+      ${item("Hoogste exportprijs","highest_export")}
+      ${item("Inkoopprijs verkochte stroom","matched_price","matched_energy")}
+    </div></section>`;
+}
+
+const css = `
+:host{display:block;--muted:var(--secondary-text-color,#777);--soft:color-mix(in srgb,currentColor 6%,transparent);
+ --accent:var(--primary-color,#0789aa);--neg:#508df0}
+ha-card{display:block;padding:18px;color:var(--primary-text-color);font-variant-numeric:tabular-nums;container-type:inline-size}
+header,.prices,.detail{display:flex;align-items:center;gap:8px}
+header,.detail{justify-content:space-between}
+header{margin-bottom:16px;font-weight:600;font-size:17px}
+.title{display:flex;gap:6px;align-items:center}
+ha-icon{color:var(--accent)}
+small,.muted,.axis{font-size:12px;color:var(--muted);font-weight:400}
+.badge{background:var(--soft);border-radius:8px;padding:4px 8px}
+.prices>div{flex:1;min-width:0}
+.prices>div+div{border-left:1px solid var(--divider-color,#8884);padding-left:14px}
+strong{font-size:clamp(18px,7cqw,30px);display:block;line-height:1.55;letter-spacing:-.03em}
+.detail{margin:16px 0 6px;font-size:13px;min-height:20px}
+.detail{flex-wrap:wrap}
+.summary{margin-top:16px;border-top:1px solid var(--divider-color,#8884)}
+.summary h3{font-size:14px;margin:14px 0}
+.summary-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.summary-grid b{display:block;font-size:16px;margin:3px 0;overflow-wrap:anywhere}
+.summary-grid>div:last-child{grid-column:1/-1}
+@container(max-width:290px){.summary-grid{grid-template-columns:1fr}}
+svg{display:block;width:100%;height:136px}
+.axis{display:flex;justify-content:space-between;margin-top:6px;gap:4px;flex-wrap:wrap}
+p{margin:14px 0 0;color:var(--muted)}
+`;
+
+class BalansCard extends HTMLElement {
+  static getConfigElement() { return document.createElement(tag + "-editor"); }
+  static getStubConfig() { return { ...defaults }; }
+  constructor() {
+    super();
+    this.attachShadow({mode:"open"});
+  }
+  setConfig(config) {
+    this.selected = null;
+    this.config = {...defaults, ...config};
+    this.render();
+  }
+  set hass(hass) {
+    const groups = sources(hass);
+    const group = this.selected || this.config?.entry || defaultSource(groups);
+    const changed = [...groups.keys()].join(",") !== [...(this.groups?.keys() || [])].join(",");
+    const next = groups.get(group) || new Map();
+    this.groups = groups;
+    if (!changed && this.data && next.size === this.data.size &&
+        [...next].every(([key,v]) => this.data.get(key) === v)) {
+      return;
+    }
+    this.data = next;
+    this.render();
+  }
+  get chart() { return this.config.show_chart ?? this.config.mode !== "compact"; }
+  getCardSize() { return 3 + (this.chart ? 6 : 0) + (this.config?.show_summary ? 5 : 0); }
+  getGridOptions() { return {columns:12, min_columns:6, rows:"auto"}; }
+  render() {
+    if (!this.config || !this.groups) return;
+    const id = this.selected || this.config.entry || defaultSource(this.groups);
+    const data = this.groups.get(id);
+    const root = this.shadowRoot;
+    const content = html => {
+      root.innerHTML = '<style>' + css + '</style><ha-card>' + html + '</ha-card>';
+      if (this.groups.size < 2 || this.config.entry) return;
+      const picker = document.createElement("select");
+      picker.setAttribute("aria-label","Prijsbron");
+      picker.style.cssText = "font:inherit;color:inherit;background:var(--card-background-color);border:1px solid var(--divider-color,#8884);border-radius:8px;padding:6px;margin-bottom:12px;max-width:100%";
+      for (const key of this.groups.keys()) picker.add(new Option(sourceName(key,this.groups),key));
+      picker.value = id;
+      picker.onchange = () => { this.selected = picker.value; this.data = null; this.render(); };
+      root.querySelector("ha-card").prepend(picker);
+    };
+    if (!data) return content("Balans Energie · Geen prijsbron beschikbaar");
+    content(imbalanceView(data,this.chart,sourceName(id,this.groups),Date.now()) +
+      (this.config.show_summary ? summaryView(data) : ""));
+  }
+}
+
+class BalansEditor extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({mode:"open"});
+    this.shadowRoot.addEventListener("change", ({target}) => {
+      const key = target.name;
+      const config = {...this.config};
+      if (target.type === "checkbox") config[key] = target.checked;
+      else if (!target.value) delete config[key];
+      else config[key] = target.value;
+      this.setConfig(config);
+      this.dispatchEvent(new CustomEvent("config-changed", {
+        detail:{config}, bubbles:true, composed:true,
+      }));
+    });
+  }
+  set hass(hass) {
+    const groups = sources(hass);
+    this.groups = groups;
+    const ids = [...groups.keys()];
+    if (JSON.stringify(ids) === JSON.stringify(this.ids)) return;
+    this.ids = ids;
+    this.render();
+  }
+  setConfig(config) { this.config = config; this.render(); }
+  render() {
+    if (!this.config) return;
+    const c = {...defaults,...this.config};
+    const root = this.shadowRoot;
+    root.innerHTML = `<style>
+      label{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0}
+      select{font:inherit;color:var(--primary-text-color);background:var(--card-background-color);
+        border:1px solid var(--divider-color,#8886);border-radius:8px;padding:8px;max-width:65%}
+      input{width:20px;height:20px;accent-color:var(--primary-color)}
+    </style>`;
+    const field = (key,title,choices) => {
+      const label = document.createElement("label");
+      label.textContent = title;
+      const el = document.createElement(choices ? "select" : "input");
+      el.name = key;
+      if (choices) {
+        for (const [value,name] of choices) el.add(new Option(name,value));
+        el.value = c[key] ?? "";
+      } else {
+        el.type = "checkbox";
+        el.checked = c[key];
+      }
+      label.append(el);
+      root.append(label);
+    };
+    if (this.ids?.length>1 || c.entry)
+      field("entry","Prijsbron",[["","Automatisch"],...(this.ids||[]).map(id=>[id,sourceName(id,this.groups)])]);
+    field("mode","Weergave",[["compact","Compact"],["standard","Standaard"]]);
+    c.show_chart ??= c.mode !== "compact";
+    field("show_chart","Prijsgrafiek");
+    field("show_summary","Prijzen afgelopen 24 uur");
+  }
+}
+
+if (!customElements.get(tag)) {
+  customElements.define(tag+"-editor",BalansEditor);
+  customElements.define(tag,BalansCard);
+  window.customCards ??= [];
+  window.customCards.push({
+    type:tag, name:"Balans Energie", preview:true,
+    description:"Onbalans voor afname en de afgelopen 24 uur.",
+  });
+}

@@ -1,0 +1,53 @@
+{
+  "entity": {
+    "sensor": {
+      "last_update": {
+        "default": "mdi:update"
+      },
+      "price_count": {
+        "default": "mdi:counter"
+      },
+      "onbalans_import": {
+        "default": "mdi:chart-line"
+      },
+      "last_import": {
+        "default": "mdi:history"
+      },
+      "price_age": {
+        "default": "mdi:timer-outline"
+      },
+      "average_import_24h": {
+        "default": "mdi:currency-eur"
+      },
+      "average_export_24h": {
+        "default": "mdi:currency-eur"
+      },
+      "matched_price_24h": {
+        "default": "mdi:currency-eur"
+      },
+      "highest_export_24h": {
+        "default": "mdi:currency-eur"
+      },
+      "lowest_import_24h": {
+        "default": "mdi:currency-eur"
+      },
+      "import_energy_24h": {
+        "default": "mdi:lightning-bolt"
+      },
+      "export_energy_24h": {
+        "default": "mdi:lightning-bolt"
+      },
+      "matched_energy_24h": {
+        "default": "mdi:lightning-bolt"
+      }
+    },
+    "binary_sensor": {
+      "connection": {
+        "default": "mdi:lan-connect",
+        "state": {
+          "off": "mdi:lan-disconnect"
+        }
+      }
+    }
+  }
+}

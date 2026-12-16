@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 128 128">
+  <title>Balans Energie</title>
+  <rect x="3" y="3" width="122" height="122" rx="31" fill="#073b49"/>
+  <path fill="#fff" d="M31 25h40c31 0 35 31 16 39H31Z"/>
+  <path fill="#48e7bd" d="M31 64h56c25 8 19 39-12 39H31Z"/>
+  <path fill="#073b49" d="M67 24h17L65 56h18L48 105h-5l14-34H40Z"/>
+</svg>

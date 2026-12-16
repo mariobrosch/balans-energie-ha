@@ -1,0 +1,177 @@
+"""HA runtime tests use the isolated environment from requirements-dev.txt."""
+from decimal import Decimal
+import importlib.util
+import tempfile
+import unittest
+from unittest.mock import AsyncMock, patch
+
+HAS_HA = importlib.util.find_spec("homeassistant") is not None
+if HAS_HA:
+    import aiohttp
+    from homeassistant.core import HomeAssistant
+    from homeassistant.config_entries import ConfigEntry, ConfigEntries, ConfigEntryState
+    from homeassistant.helpers.update_coordinator import UpdateFailed
+    from custom_components.balans_energie import async_setup_entry
+    from custom_components.balans_energie.config_flow import BalansEnergieConfigFlow
+    from custom_components.balans_energie.prices import PriceError
+    from custom_components.balans_energie.sensor import async_setup_entry as setup_sensors
+
+
+@unittest.skipUnless(HAS_HA, "Use .venv/bin/python for HA runtime tests")
+class IntegrationTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.hass = HomeAssistant(self.temp.name)
+        self.hass.config_entries = ConfigEntries(self.hass, {})
+        self.entry = ConfigEntry(
+            version=1, minor_version=1, domain="balans_energie",
+            title="Dashboard", data={"mode":"live"}, source="user",
+            unique_id="test", options={},
+            discovery_keys={}, subentries_data=[], state=ConfigEntryState.SETUP_IN_PROGRESS,
+        )
+        self.addAsyncCleanup(self.cleanup)
+
+    async def cleanup(self):
+        await self.hass.async_stop()
+        self.temp.cleanup()
+
+    def flow(self):
+        flow = BalansEnergieConfigFlow()
+        flow.hass = self.hass
+        flow.handler = "balans_energie"
+        flow.flow_id = "test"
+        flow.context = {"source":"user"}
+        return flow
+
+    async def test_dashboard_flow_and_runtime(self):
+        from datetime import datetime, timezone
+        from custom_components.balans_energie.dashboard import DashboardQuarter
+        from custom_components.balans_energie.live import DashboardClient
+        from custom_components.balans_energie.binary_sensor import async_setup_entry as setup_binary
+        from homeassistant.exceptions import ConfigEntryAuthFailed
+
+        flow = self.flow()
+        self.assertEqual((await flow.async_step_user())["step_id"], "user")
+        credentials = {"email": "test@example.org", "password": "dummy"}
+        start = datetime(2026, 12, 15, 13, 45, tzinfo=timezone.utc)
+        end = start.replace(hour=14, minute=0)
+        rows = (DashboardQuarter(start, end, Decimal("0.09111"), True, False),)
+        connector = aiohttp.TCPConnector()
+        self.addAsyncCleanup(connector.close)
+        self.enterContext(patch("homeassistant.helpers.aiohttp_client._async_get_connector", return_value=connector))
+        with patch.object(DashboardClient, "async_get_prices", new=AsyncMock(return_value=rows)) as fetch:
+            result = await flow.async_step_user(credentials)
+            self.assertEqual(result["data"]["mode"], "live")
+            entry = ConfigEntry(
+                version=1, minor_version=1, domain="balans_energie",
+                title=result["title"], data=result["data"], source="user",
+                unique_id=credentials["email"], options={}, discovery_keys={},
+                subentries_data=[], state=ConfigEntryState.SETUP_IN_PROGRESS,
+            )
+            with patch.object(self.hass.config_entries, "async_forward_entry_setups", new=AsyncMock()), \
+                    patch("custom_components.balans_energie.coordinator.dt_util.utcnow", return_value=start):
+                with patch("homeassistant.helpers.entity_registry.async_get"):
+                    await async_setup_entry(self.hass, entry)
+            coordinator = entry.runtime_data
+            sensors, binary = [], []
+            await setup_sensors(self.hass, entry, sensors.extend)
+            await setup_binary(self.hass, entry, binary.extend)
+            self.assertEqual(len(sensors), 13)
+            summary = sensors[5].coordinator
+            self.assertEqual(summary.update_interval.total_seconds(), 300)
+            self.assertIsNone(sensors[5].native_value)
+            with patch.object(summary.client, "async_get_summary", new=AsyncMock(
+                side_effect=[PriceError("http_error"), {"average_import_24h": Decimal("0.13")}]
+            )):
+                await summary.async_refresh()
+                self.assertFalse(sensors[5].available)
+                self.assertTrue(binary[0].is_on)
+                await summary.async_refresh()
+                self.assertEqual(sensors[5].native_value, Decimal("0.13"))
+                self.assertTrue(sensors[5].available)
+                self.assertIsNone(sensors[-1].state_class)
+            self.assertEqual(len(binary), 1)
+            self.assertEqual(sensors[0].native_value, Decimal("0.09111"))
+            self.assertFalse(sensors[0].extra_state_attributes["fresh"])
+            self.assertEqual(sensors[1].native_value, 1)
+            self.assertTrue(binary[0].is_on)
+            fetch.side_effect = PriceError("http_error")
+            await coordinator.async_refresh()
+            self.assertFalse(binary[0].is_on)
+            self.assertFalse(sensors[0].available)
+            self.assertEqual(sensors[4].native_value, start)
+            self.assertTrue(sensors[2].available)
+            self.assertEqual(sensors[2].native_value, Decimal("0.09111"))
+            with patch("custom_components.balans_energie.sensor.dt_util.utcnow", return_value=end):
+                self.assertEqual(sensors[3].native_value, 15)
+            fetch.reset_mock()
+            with self.assertRaises(UpdateFailed):
+                await coordinator._async_update_data()
+            fetch.assert_not_awaited()
+            coordinator._retry_at = 0
+            fetch.side_effect = None
+            with patch("custom_components.balans_energie.coordinator.dt_util.utcnow", return_value=end):
+                await coordinator.async_refresh()
+            self.assertTrue(binary[0].is_on)
+            self.assertFalse(sensors[0].available)
+            fetch.side_effect = PriceError("invalid_auth")
+            with self.assertRaises(ConfigEntryAuthFailed):
+                await coordinator._async_update_data()
+
+    async def test_installation_reconfigure(self):
+        from unittest.mock import MagicMock
+        entry = MagicMock(data={"mode": "live", "email": "a@example.org",
+                                "password": "dummy", "installation": "old"})
+        flow = self.flow()
+        with patch.object(flow, "_get_reconfigure_entry", return_value=entry), \
+                patch.object(flow, "async_update_reload_and_abort") as update:
+            form = await flow.async_step_reconfigure()
+            self.assertEqual(form["step_id"], "reconfigure")
+            bad = await flow.async_step_reconfigure({"installation": "bad/path"})
+            self.assertEqual(bad["errors"]["installation"], "invalid_installation")
+            update.assert_not_called()
+            await flow.async_step_reconfigure({"installation": " New_1 "})
+            self.assertEqual(update.call_args.kwargs["data"], {**entry.data, "installation":"New_1"})
+            await flow.async_step_reconfigure({})
+            self.assertNotIn("installation", update.call_args.kwargs["data"])
+            self.assertEqual(update.call_args.kwargs["data"]["password"], "dummy")
+
+    async def test_boundary_switch_without_poll(self):
+        from datetime import datetime, timezone, timedelta
+        from unittest.mock import MagicMock
+        from custom_components.balans_energie.coordinator import BalansEnergieCoordinator
+        from custom_components.balans_energie.dashboard import DashboardQuarter
+        start = datetime(2026, 12, 15, 14, 45, tzinfo=timezone.utc)
+        coordinator = BalansEnergieCoordinator(self.hass, self.entry, MagicMock())
+        coordinator.data = tuple(DashboardQuarter(start+timedelta(minutes=m), start+timedelta(minutes=m+15),
+                                       Decimal(m),True,False) for m in (-15,0,15))
+        before = start-timedelta(seconds=10)
+        coordinator._select(coordinator.data, before)
+        coordinator.values["last_update"] = before
+        self.assertEqual(coordinator.values["onbalans_import"], -15)
+        with patch.object(coordinator, "_schedule_boundary"), patch.object(coordinator,"async_update_listeners") as notify:
+            coordinator._boundary(start)
+            notify.assert_called_once()
+        self.assertEqual(coordinator.values["onbalans_import"], 0)
+        self.assertEqual(coordinator.values["last_update"], before)
+        coordinator.client.async_get_prices.assert_not_called()
+
+    def test_retired_entities(self):
+        from types import SimpleNamespace
+        from unittest.mock import call
+        from custom_components.balans_energie import _remove_retired_entities
+        keys = ["battery_soc", "battery_power", "house_power",
+                "last_live_sample", "websocket_connection"]
+        def entity(platform, key):
+            return SimpleNamespace(platform=platform, entity_id=key,
+                                   unique_id=f"{self.entry.entry_id}_{key}")
+        with patch("homeassistant.helpers.entity_registry.async_get") as get:
+            registry = get.return_value
+            lookup = registry.entities.get_entries_for_config_entry_id
+            lookup.return_value = [
+                *(entity("balans_energie", key) for key in keys),
+                entity("balans_energie", "connection"), entity("modbus", "battery_soc"),
+            ]
+            _remove_retired_entities(self.hass, self.entry)
+            lookup.assert_called_once_with(self.entry.entry_id)
+            self.assertEqual(registry.async_remove.call_args_list, [call(key) for key in keys])

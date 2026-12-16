@@ -1,0 +1,31 @@
+window.dashboardTest = (() => {
+  const card = document.createElement("balans-energie-card");
+  card.setConfig({mode:"standard"});
+  const root = card.shadowRoot;
+  const start = Math.floor(Date.now()/900000)*900000;
+  const states = {};
+  const add = (id,key,state,attrs={}) => {
+    states[id+key]={state:String(state),attributes:{balans_entry:id,balans_key:key,...attrs}};
+  };
+  for (const id of ["second","live"]) {
+    const period_start = new Date(start).toISOString();
+    add(id,"onbalans_import",id === "second" ? 0 : "unavailable",{period_start,provisional:true});
+    add(id,"price_age",17);
+    add(id,"last_import",-0.025,{period_start:new Date(start-900000).toISOString()});
+    add(id,"price_count",2,{history:[1,4].map(i=>({start:new Date(start-i*900000).toISOString(),value:-0.025}))});
+  }
+  card.hass={states};
+  function select(id) {
+    const el = root.querySelector("select");
+    el.value=id;
+    el.dispatchEvent(new Event("change"));
+    if(root.querySelectorAll("svg rect").length!==2) throw Error("Sparse quarters");
+    if(root.querySelector("ha-card").textContent.includes("€")) throw Error("Unverified unit");
+  }
+  select("live");
+  if(root.querySelector("strong").textContent!=="—" ||
+     !root.querySelector(".prices").textContent.includes("-0,02500")) throw Error("Missing current price");
+  select("second");
+  if(root.querySelector("strong").textContent!=="0,00000") throw Error("Zero price");
+  return "Dashboard checks passed";
+})();

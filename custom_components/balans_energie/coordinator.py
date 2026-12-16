@@ -1,0 +1,132 @@
+"""One shared poll for all price sensors."""
+from datetime import timedelta
+import logging
+
+from aiohttp import ClientError
+from homeassistant.core import callback
+from homeassistant.helpers.event import async_track_point_in_utc_time
+from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+
+from homeassistant.util import dt as dt_util
+
+from .dashboard import dashboard_values
+from .const import DOMAIN
+from .prices import PriceError
+
+_LOGGER = logging.getLogger(__name__)
+
+
+class BalansEnergieCoordinator(DataUpdateCoordinator):
+    def __init__(self, hass, entry, client):
+        super().__init__(
+            hass, _LOGGER, config_entry=entry, name=DOMAIN,
+            update_interval=timedelta(seconds=60),
+        )
+        self.client = client
+        self._failures = 0
+        self._retry_at = 0.0
+        self._compare_after = 0.0
+        self.values = {}
+
+    async def _async_update_data(self):
+        if self.hass.loop.time() < self._retry_at:
+            raise UpdateFailed("Waiting before next price request")
+        try:
+            prices = await self.client.async_get_prices()
+            now = dt_util.utcnow()
+            self._select(prices, now)
+            self.values["last_update"] = now
+            self._failures = 0
+            return prices
+        except PriceError as error:
+            if error.reason == "invalid_auth":
+                raise ConfigEntryAuthFailed("Dashboard login required") from None
+            if error.reason == "rate_limited":
+                from .prices import retry_after_seconds
+                self._retry_at = self.hass.loop.time() + retry_after_seconds(error.retry_after)
+            else:
+                self._backoff()
+            raise UpdateFailed(f"Price source: {error.reason}") from None
+        except (ClientError, OSError, TimeoutError, ValueError):
+            self._backoff()
+            raise UpdateFailed("Cannot read price source") from None
+
+    def _select(self, prices, now):
+        self.values = dashboard_values(prices, now, self.values.get("latest"))
+
+    @callback
+    def start_clock(self):
+        """Switch cached quarters independently of HTTP polling."""
+        self._schedule_boundary(dt_util.utcnow())
+        self.config_entry.async_on_unload(self._stop_clock)
+
+    @callback
+    def _stop_clock(self):
+        self._cancel_boundary()
+
+    @callback
+    def _schedule_boundary(self, now):
+        start = now.replace(minute=now.minute // 15 * 15, second=0, microsecond=0)
+        self._cancel_boundary = async_track_point_in_utc_time(
+            self.hass, self._boundary, start + timedelta(minutes=15)
+        )
+
+    @callback
+    def _boundary(self, now):
+        self._schedule_boundary(now)
+        if self.last_update_success and self.data:
+            last = self.values["last_update"]
+            self._select(self.data, now)
+            self.values["last_update"] = last
+        self.async_update_listeners()
+
+    def _backoff(self):
+        delay = min(900, 60 * 2 ** min(self._failures, 4))
+        self._failures += 1
+        self._retry_at = self.hass.loop.time() + delay
+
+    async def async_compare_prices(self, installation=None):
+        """Manually compare the last successful poll with the sync endpoint."""
+        from homeassistant.exceptions import HomeAssistantError
+        from .prices import retry_after_seconds
+
+        clock = self.hass.loop.time()
+        if not self.last_update_success or clock < max(self._retry_at, self._compare_after):
+            raise HomeAssistantError("Wait for the next successful poll")
+        self._compare_after = clock + 60
+        try:
+            result = await self.client.async_compare(dt_util.utcnow(), self.data, installation)
+            result["snapshot_received"] = self.values["last_update"].isoformat()
+            return result
+        except PriceError as exc:
+            if exc.reason == "rate_limited":
+                self._retry_at = self.hass.loop.time() + retry_after_seconds(exc.retry_after)
+            return {"sync": exc.reason}
+        except (ClientError, OSError, ValueError, ArithmeticError):
+            return {"sync": "unavailable"}
+
+
+class SummaryCoordinator(DataUpdateCoordinator):
+    """Poll separately so a failed summary never interrupts quarter updates."""
+
+    def __init__(self, hass, entry, client):
+        super().__init__(
+            hass, _LOGGER, config_entry=entry, name=f"{DOMAIN}_summary",
+            update_interval=timedelta(minutes=5),
+        )
+        self.client = client
+        self._retry_at = 0.0
+
+    async def _async_update_data(self):
+        if self.hass.loop.time() < self._retry_at:
+            raise UpdateFailed("Waiting before next summary request")
+        try:
+            return await self.client.async_get_summary()
+        except PriceError as error:
+            if error.reason == "rate_limited":
+                from .prices import retry_after_seconds
+                self._retry_at = self.hass.loop.time() + retry_after_seconds(error.retry_after)
+            raise UpdateFailed(f"Dashboard summary: {error.reason}") from None
+        except (ClientError, OSError, TimeoutError, ValueError, ArithmeticError):
+            raise UpdateFailed("Cannot read dashboard summary") from None

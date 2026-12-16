@@ -1,0 +1,6 @@
+compare_prices:
+  fields:
+    installation:
+      required: false
+      selector:
+        text:

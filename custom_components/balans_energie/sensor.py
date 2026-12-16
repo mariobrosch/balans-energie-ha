@@ -1,0 +1,90 @@
+"""Dashboard sensors."""
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorEntityDescription
+from homeassistant.const import EntityCategory, UnitOfTime
+from homeassistant.util import dt as dt_util
+
+from .coordinator import SummaryCoordinator
+from .entity import BalansEntity
+from .live import SUMMARY_FIELDS
+
+SENSORS = (
+    SensorEntityDescription(key="onbalans_import", translation_key="onbalans_import"),
+    SensorEntityDescription(key="price_count", translation_key="price_count",
+                            entity_category=EntityCategory.DIAGNOSTIC),
+    SensorEntityDescription(key="last_import", translation_key="last_import"),
+    SensorEntityDescription(key="price_age", translation_key="price_age",
+                            device_class=SensorDeviceClass.DURATION,
+                            native_unit_of_measurement=UnitOfTime.MINUTES,
+                            entity_category=EntityCategory.DIAGNOSTIC),
+    SensorEntityDescription(
+        key="last_update", translation_key="last_update",
+        device_class=SensorDeviceClass.TIMESTAMP, entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+)
+
+
+SUMMARY_SENSORS = tuple(
+    SensorEntityDescription(
+        key=key, translation_key=key,
+        native_unit_of_measurement="kWh" if field.endswith("Kwh") else "EUR/kWh",
+        suggested_display_precision=2,
+    )
+    for field, key in SUMMARY_FIELDS.items()
+)
+
+
+async def async_setup_entry(hass, entry, async_add_entities):
+    async_add_entities(BalansPriceSensor(entry.runtime_data, entry.entry_id, desc) for desc in SENSORS)
+    summary = SummaryCoordinator(hass, entry, entry.runtime_data.client)
+    await summary.async_refresh()
+    async_add_entities(SummarySensor(summary, entry.entry_id, desc) for desc in SUMMARY_SENSORS)
+
+
+class SummarySensor(BalansEntity, SensorEntity):
+    """Rolling values are snapshots, never cumulative energy meters."""
+
+    @property
+    def native_value(self):
+        return (self.coordinator.data or {}).get(self.entity_description.key)
+
+    @property
+    def extra_state_attributes(self):
+        return {"balans_entry": self.coordinator.config_entry.entry_id,
+                "balans_key": self.entity_description.key, "window_hours": 24}
+
+
+class BalansPriceSensor(BalansEntity, SensorEntity):
+    @property
+    def available(self):
+        return (self.entity_description.key in ("last_update", "last_import", "price_age") or super().available) and (
+            self.native_value is not None
+        )
+
+    @property
+    def native_value(self):
+        key = self.entity_description.key
+        values = self.coordinator.values
+        if key == "price_age":
+            latest = values.get("latest")
+            if latest is None:
+                return None
+            elapsed = dt_util.utcnow() - (latest.updated_at or latest.start)
+            return max(0, int(elapsed.total_seconds() // 60))
+        return values.get(key)
+
+    @property
+    def extra_state_attributes(self):
+        key = self.entity_description.key
+        values = self.coordinator.values
+        attrs = {"source": "dashboard", "balans_key": key,
+                 "balans_entry": self.coordinator.config_entry.entry_id}
+        if key == "price_count":
+            attrs["history"] = values.get("history", [])
+        price = values.get("dashboard_current" if key == "onbalans_import" else "latest")
+        if key in ("onbalans_import", "last_import", "price_age") and price:
+            attrs["updated_at"] = price.updated_at.isoformat() if price.updated_at else None
+            if key == "price_age":
+                attrs["age_source"] = "updatedAt" if price.updated_at else "period_start"
+            attrs.update(period_start=price.start.isoformat(), period_end=price.end.isoformat(),
+                         provisional=price.provisional, fresh=price.fresh)
+        return attrs

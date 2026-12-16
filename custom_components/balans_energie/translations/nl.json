@@ -1,0 +1,100 @@
+{
+  "title": "Balans Energie",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Balans Energie (dashboard)",
+        "description": "Home Assistant bewaart je inloggegevens lokaal voor automatische aanmelding. De onbalanswaarde is geen bevestigd contracttarief. Laat dit veld leeg voor automatische herkenning bij het inloggen.",
+        "data": {
+          "email": "E-mailadres",
+          "password": "Wachtwoord",
+          "installation": "Installatie-ID"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Opnieuw inloggen",
+        "data": {
+          "password": "Wachtwoord"
+        }
+      },
+      "reconfigure": {
+        "title": "Installatie-ID",
+        "description": "Laat dit veld leeg voor automatische herkenning bij het inloggen.",
+        "data": {
+          "installation": "Installatie-ID"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Inloggen mislukt. Controleer je gegevens.",
+      "live_unavailable": "Dashboard niet bereikbaar.",
+      "invalid_prices": "Onbekend prijsformaat.",
+      "rate_limited": "Probeer het later opnieuw.",
+      "invalid_installation": "Gebruik alleen letters, cijfers, streepjes en underscores."
+    },
+    "abort": {
+      "already_configured": "Deze bron is al ingesteld.",
+      "reauth_successful": "Opnieuw ingelogd.",
+      "dashboard_only": "Alleen het dashboard gebruikt een installatie-ID."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "last_update": {
+        "name": "Laatste geslaagde update"
+      },
+      "price_count": {
+        "name": "Kwartieren met onbalanswaarde voor afname"
+      },
+      "onbalans_import": {
+        "name": "Onbalans afname (ruwe waarde)"
+      },
+      "last_import": {
+        "name": "Laatst bekende onbalans afname"
+      },
+      "price_age": {
+        "name": "Ouderdom prijsgegevens"
+      },
+      "average_import_24h": {
+        "name": "Gemiddelde inkoopprijs (afgelopen 24 uur)"
+      },
+      "average_export_24h": {
+        "name": "Gemiddelde exportprijs (afgelopen 24 uur)"
+      },
+      "matched_price_24h": {
+        "name": "Inkoopprijs verkochte stroom (afgelopen 24 uur)"
+      },
+      "highest_export_24h": {
+        "name": "Hoogste exportprijs (afgelopen 24 uur)"
+      },
+      "lowest_import_24h": {
+        "name": "Laagste inkoopprijs (afgelopen 24 uur)"
+      },
+      "import_energy_24h": {
+        "name": "Ingekochte energie (afgelopen 24 uur)"
+      },
+      "export_energy_24h": {
+        "name": "Geëxporteerde energie (afgelopen 24 uur)"
+      },
+      "matched_energy_24h": {
+        "name": "Gematchte energie (afgelopen 24 uur)"
+      }
+    },
+    "binary_sensor": {
+      "connection": {
+        "name": "Verbinding"
+      }
+    }
+  },
+  "services": {
+    "compare_prices": {
+      "name": "Prijsroutes vergelijken",
+      "description": "Vergelijk het huidige kwartier met een synchronisatieverzoek.",
+      "fields": {
+        "installation": {
+          "name": "Installatie-ID"
+        }
+      }
+    }
+  }
+}
