@@ -23,6 +23,15 @@ SENSORS = (
 )
 
 
+INDICATIONS = tuple(
+    SensorEntityDescription(
+        key=key, translation_key=key,
+        native_unit_of_measurement="EUR/kWh" if key == "indicative_export" else None,
+    )
+    for key in ("selected_import", "indicative_export", "import_source", "import_quality")
+)
+
+
 SUMMARY_SENSORS = tuple(
     SensorEntityDescription(
         key=key, translation_key=key,
@@ -38,6 +47,8 @@ async def async_setup_entry(hass, entry, async_add_entities):
     summary = SummaryCoordinator(hass, entry, entry.runtime_data.client)
     await summary.async_refresh()
     async_add_entities(SummarySensor(summary, entry.entry_id, desc) for desc in SUMMARY_SENSORS)
+    async_add_entities(BalansPriceSensor(entry.runtime_data, entry.entry_id, desc)
+                       for desc in INDICATIONS)
 
 
 class SummarySensor(BalansEntity, SensorEntity):
@@ -78,6 +89,15 @@ class BalansPriceSensor(BalansEntity, SensorEntity):
         values = self.coordinator.values
         attrs = {"source": "dashboard", "balans_key": key,
                  "balans_entry": self.coordinator.config_entry.entry_id}
+        if key in ("selected_import", "import_source", "import_quality", "indicative_export"):
+            export = key == "indicative_export"
+            attrs.update(period_start=values["selected_start"],
+                         source="Tenergy" if export else values["import_source"],
+                         quality="indicative" if export else values["import_quality"],
+                         observed_at=values["feed_at" if export else "take_at"])
+            if key == "import_source":
+                attrs["history"] = values["selected_history"]
+            return attrs
         if key == "price_count":
             attrs["history"] = values.get("history", [])
         price = values.get("dashboard_current" if key == "onbalans_import" else "latest")

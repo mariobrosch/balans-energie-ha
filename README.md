@@ -1,98 +1,74 @@
-# Balans Energie voor Home Assistant
+# Balans Energie for Home Assistant
 
 ![Balans Energie](custom_components/balans_energie/brand/icon.png)
 
-Bekijk de onbalanswaarde voor afname in Home Assistant. De meegeleverde
-dashboardkaart toont de actuele waarde, de laatst bekende waarde en de
-beschikbare kwartieren uit de laatste 24 uur. Je krijgt 14 entiteiten,
-waaronder acht sensoren voor de prijzen en energiehoeveelheden van de
-afgelopen 24 uur. Voor deze integratie heb je geen Modbus nodig.
+See the current imbalance value for electricity imports, the last value reported by Balans and a rolling 24-hour chart. The integration includes 18 entities and a dashboard card with Dutch labels. It works without Modbus.
 
-<img src="docs/dashboard.png" width="460" alt="Dashboardkaart met kwartiergrafiek en prijsgegevens over 24 uur">
+<img src="docs/dashboard.png" width="460" alt="Example showing Balans values and orange Tenergy estimates on a quarter-hour chart">
 
-*Voorbeeld met fictieve waarden. Een leeg kwartier betekent dat er geen waarde beschikbaar is.*
+*The screenshot uses fictional data. Gaps indicate missing values.*
 
-Dit is een onafhankelijke, experimentele integratie. Ze gebruikt de
-webomgeving van Balans Energie. Wijzigingen aan de inlogpagina of de
-gegevensstructuur kunnen de koppeling onderbreken.
+This independent, experimental integration uses the Balans Energie customer dashboard. Changes to the login page or data format may interrupt service. **Do not use these values for billing or automated battery control.** The unit, tax treatment and relationship between the raw imbalance value and your contract price remain unverified.
 
-**Gebruik de ruwe onbalanswaarde niet voor kostenberekeningen.** De eenheid,
-belastingcomponenten en het verband met je contractprijs zijn nog onbevestigd.
+## Installation
 
-## Installatie
+You need Home Assistant 2026.12.1 or later and a Balans Energie dashboard account.
 
-Je hebt Home Assistant 2026.12.1 of nieuwer en een dashboardaccount nodig.
+1. In **Settings → Marketplace**, add `https://github.com/mariobrosch/balans-energie-ha` as a custom integration repository.
+2. Install **Balans Energie** and restart Home Assistant.
+3. Go to **Settings → Devices & services → Add integration** and select **Balans Energie**.
+4. Sign in. Leave the installation ID blank for automatic detection.
+5. Under **Edit dashboard → Add card**, choose **Balans Energie**. Refresh your browser if the card does not appear after an update.
 
-1. Voeg in **Instellingen → Marketplace** de volgende GitHub-repository toe
-   als integratie (aangepaste repository)
+For manual installation, copy `custom_components/balans_energie` into `config/custom_components/`, restart Home Assistant and continue from step 3.
 
-   `https://github.com/mariobrosch/balans-energie-ha`
+## Reading the dashboard
 
-2. Installeer **Balans Energie** en herstart Home Assistant.
-3. Open **Instellingen → Apparaten en diensten → Integratie toevoegen**.
-   Kies **Balans Energie**.
-4. Vul je inloggegevens in. Laat het installatie-ID leeg voor automatische
-   herkenning. Je kunt het later via **Opnieuw configureren** aanpassen.
-5. Voeg via **Dashboard bewerken → Kaart toevoegen** de kaart **Balans Energie**
-   toe. Vernieuw de browser als de kaart na een update nog niet zichtbaar is.
+The integration requests the Balans price list once a minute. The original entities show the raw import value for the current quarter, the latest available import value, its age in whole minutes, the number of priced quarters, the last successful update and the connection status. Check `provisional` and `fresh` for the provider's status. A successful connection can still return an empty quarter.
 
-Handmatig installeren kan ook. Kopieer de map
-`custom_components/balans_energie` naar `config/custom_components/`,
-herstart Home Assistant en ga verder bij stap 3.
+After a restart the integration reconstructs the latest value from the available history. Age starts at `updatedAt` when available, otherwise at the quarter start. The `age_source` attribute identifies which timestamp was used.
 
-## Wat de sensoren vertellen
+### Market estimates in 0.10.0
 
-| Sensor | Betekenis |
-| --- | --- |
-| Onbalans afname | Ruwe waarde van het huidige kwartier, indien beschikbaar |
-| Laatst bekende onbalans afname | Meest recente kwartier met een ontvangen waarde |
-| Ouderdom prijsgegevens | Hele minuten sinds de bronupdate, anders sinds het begin van het kwartier |
-| Kwartieren met onbalanswaarde voor afname | Aantal ingevulde kwartieren in de ontvangen lijst |
-| Laatste geslaagde update | Tijdstip van de laatste geslaagde gegevensophaling |
-| Verbinding | Of de laatste gegevensophaling lukte |
+A separate session reads the [public Tenergy chart](https://services.tenergy.nl/public.aspx/actualimbalanceprices) at most once every five minutes per installation, without Balans credentials. The original sensors and count still use Balans data exclusively.
 
-De integratie haalt elke minuut een lijst op. Direct na een kwartierwissel
-kan de actuele waarde ontbreken terwijl de verbinding werkt. De kaart laat
-dan een streepje zien. In de grafiek blijven ontbrekende kwartieren leeg.
-Controleer de kenmerken `provisional` en `fresh` voor de bronstatus.
+| Additional sensor | What it shows |
+|---|---|
+| Import with estimates | Balans takes priority, including zero and negative values. Tenergy fills missing quarters. |
+| Indicative export | The Tenergy export estimate in EUR/kWh, independent of imports. |
+| Import source | Balans, Tenergy or `none`. The `history` attribute contains the combined chart data. |
+| Import quality | `reported`, `provisional`, `stale`, `unknown`, `indicative` or `missing`. |
 
-Bij meerdere bronnen kun je de prijsbron in de kaarteditor vastzetten.
-Met **Automatisch** kun je op de kaart wisselen.
+Orange bars show Tenergy estimates. The chart provisionally compares raw Balans values with Tenergy prices converted to EUR/kWh. It assumes a three-minute delay, so a reading at 12:02 belongs to the 11:45–12:00 quarter. The next quarter may initially appear empty. Current estimates expire after ten minutes or at the next quarter boundary. If the Balans request fails, the combined sensors become unavailable. Even a reported value may differ from the final invoice.
 
-## Privacy en storingen
+For multiple accounts, select a dashboard in the card editor or leave the selection automatic to switch on the card.
 
-Home Assistant bewaart de inloggegevens en het eventuele installatie-ID
-in de lokale configuratie. Bescherm de configuratie en back-ups.
-Sessiecookies blijven in het geheugen. Na sessieverloop probeert de
-integratie opnieuw in te loggen. Bij een blijvend inlogprobleem vraagt
-Home Assistant om een nieuw wachtwoord. Bij serverproblemen loopt de
-wachttijd tussen verzoeken op.
+## Installation ID and diagnostics
 
-Meld problemen via GitHub Issues met de versies en de gekozen bron.
-Verwijder persoonsgegevens, installatie-ID's en inloggegevens uit je melding.
+The integration tries to read the installation ID from the login redirect. To change it or clear it for automatic detection, open **Devices & services → Balans Energie → ⋮ → Reconfigure**. The full price list works without an ID.
 
-## Prijzen afgelopen 24 uur
+The administrator action `balans_energie.compare_prices` requires one loaded live account. It compares the last list with up to two synchronization requests. An optional installation ID overrides the saved ID for that call only. An empty update says nothing about the complete list. The action does not change prices.
 
-Vanaf 0.8.0 haalt de integratie elke vijf minuten de samenvatting van het
-dashboard op via dezelfde sessie. Hiervoor is een installatie-ID nodig.
-Controleer bij ontbrekende gegevens het ID via **Opnieuw configureren**.
-De kwartierwaarden worden apart opgehaald.
+## Rolling 24-hour summary
 
-De kaart toont de gemiddelde inkoop- en exportprijs, de laagste inkoopprijs,
-de hoogste exportprijs en de inkoopprijs van verkochte stroom in €/kWh.
-Daarbij staan de ingekochte, geëxporteerde en gematchte kWh. Een streepje
-betekent dat een waarde ontbreekt. De drie energiehoeveelheden gaan over
-een verschuivend venster en zijn ongeschikt als oplopende meterstanden.
-De samenstelling van de prijzen en de regels voor matching zijn onbevestigd.
+Since 0.8.0 the integration has requested the dashboard summary every five minutes using the same Balans session. It needs an installation ID. Check that ID if the summary is empty. Quarter-hour values are fetched separately.
 
-Schakel **Prijzen afgelopen 24 uur** uit in de kaarteditor om de sectie te verbergen.
+The eight summary sensors show average import and export prices, the lowest import price, highest export price and purchase price of electricity sold in EUR/kWh, plus imported, exported and matched energy in kWh. A dash means no value was available. These rolling quantities cannot serve as cumulative meter readings. Price components and matching rules remain unconfirmed. Use the summary checkbox in the card editor to hide this section.
+
+## Upgrading from 0.9.0 or 0.9.1
+
+Since 0.9.2 the integration removes five legacy measurement and diagnostic entities at startup. Update any cards and automations that referenced them. Use a separate local Modbus TCP connection for battery charge, battery power and household consumption. Price sensors keep their IDs.
+
+## Privacy and troubleshooting
+
+Home Assistant stores credentials and the installation ID in its local configuration. Protect your configuration and backups. Session cookies stay in memory. The integration retries login when a session expires, requests new credentials if authentication keeps failing and backs off after server errors.
+
+Report issues with the integration version, Home Assistant version and selected source. Remove personal data and credentials from screenshots and logs.
 
 ## Tests
 
-Installeer voor de Python-tests `requirements-dev.txt` in een aparte
-virtuele omgeving en voer `python -B -m unittest discover -s tests` uit.
-Open voor de kaarttests `tests/card.html` via een lokale HTTP-server.
+Install `requirements-dev.txt` in a separate virtual environment and run `python -B -m unittest discover -s tests`. Serve the repository over local HTTP and open `tests/card.html` for the card tests.
 
-## Licentie
+## License
 
-De code en het projecticoon vallen onder de [MIT-licentie](LICENSE).
+The code and project icon are available under the [MIT license](LICENSE).

@@ -78,6 +78,18 @@
       },
       "matched_energy_24h": {
         "name": "Gematchte energie (afgelopen 24 uur)"
+      },
+      "selected_import": {
+        "name": "Afname met indicatie"
+      },
+      "indicative_export": {
+        "name": "Teruglevering indicatief"
+      },
+      "import_source": {
+        "name": "Bron afname"
+      },
+      "import_quality": {
+        "name": "Kwaliteit afname"
       }
     },
     "binary_sensor": {

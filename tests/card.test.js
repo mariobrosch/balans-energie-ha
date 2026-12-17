@@ -27,5 +27,14 @@ window.dashboardTest = (() => {
      !root.querySelector(".prices").textContent.includes("-0,02500")) throw Error("Missing current price");
   select("second");
   if(root.querySelector("strong").textContent!=="0,00000") throw Error("Zero price");
+  const attrs = {period_start:new Date(start).toISOString(),source:"Tenergy"};
+  add("second","onbalans_import","unavailable",attrs);
+  add("second","selected_import",-0.04,attrs);
+  add("second","indicative_export",0,attrs);
+  add("second","import_source","Tenergy",{history:[{start:attrs.period_start,value:-0.04,source:"Tenergy"}]});
+  card.hass={states};
+  if(root.querySelector("strong").textContent!=="-0,04000" ||
+     !root.querySelector("ha-card").textContent.includes("0,00000 €/kWh") ||
+     !root.querySelector("svg title").textContent.includes("Tenergy")) throw Error("Market indication");
   return "Dashboard checks passed";
 })();

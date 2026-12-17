@@ -3,7 +3,7 @@ from decimal import Decimal
 import importlib.util
 import tempfile
 import unittest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 HAS_HA = importlib.util.find_spec("homeassistant") is not None
 if HAS_HA:
@@ -59,6 +59,12 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         connector = aiohttp.TCPConnector()
         self.addAsyncCleanup(connector.close)
         self.enterContext(patch("homeassistant.helpers.aiohttp_client._async_get_connector", return_value=connector))
+        public = MagicMock()
+        response = public.get.return_value.__aenter__.return_value
+        response.status = 503
+        response.headers = {"Retry-After": "600"}
+        self.enterContext(patch("homeassistant.helpers.aiohttp_client.async_get_clientsession",
+                                return_value=public))
         with patch.object(DashboardClient, "async_get_prices", new=AsyncMock(return_value=rows)) as fetch:
             result = await flow.async_step_user(credentials)
             self.assertEqual(result["data"]["mode"], "live")
@@ -76,7 +82,13 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
             sensors, binary = [], []
             await setup_sensors(self.hass, entry, sensors.extend)
             await setup_binary(self.hass, entry, binary.extend)
-            self.assertEqual(len(sensors), 13)
+            self.assertEqual(len(sensors), 17)
+            public.get.assert_called_once()
+            self.assertGreater(coordinator._next_market - self.hass.loop.time(), 590)
+            self.assertEqual(sensors[13].native_value, Decimal("0.09111"))
+            self.assertIsNone(sensors[14].native_value)
+            self.assertEqual(sensors[15].native_value, "Balans")
+            self.assertEqual(sensors[16].native_value, "stale")
             summary = sensors[5].coordinator
             self.assertEqual(summary.update_interval.total_seconds(), 300)
             self.assertIsNone(sensors[5].native_value)

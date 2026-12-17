@@ -10,6 +10,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from homeassistant.util import dt as dt_util
 
+from .tenergy import URL, combined, market
 from .dashboard import dashboard_values
 from .const import DOMAIN
 from .prices import PriceError
@@ -28,12 +29,37 @@ class BalansEnergieCoordinator(DataUpdateCoordinator):
         self._retry_at = 0.0
         self._compare_after = 0.0
         self.values = {}
+        self._market = ({}, {})
+        self._next_market = 0.0
+
+    async def _refresh_market(self):
+        from homeassistant.helpers.aiohttp_client import async_get_clientsession
+        from .prices import retry_after_seconds
+
+        clock = self.hass.loop.time()
+        if clock < self._next_market:
+            return
+        self._next_market = clock + 300
+        try:
+            session = async_get_clientsession(self.hass)
+            async with session.get(URL, timeout=10, allow_redirects=False) as response:
+                if response.status != 200:
+                    self._next_market = clock + max(
+                        300, retry_after_seconds(response.headers.get("Retry-After"))
+                    )
+                    return
+                html = await response.text(encoding="utf-8-sig")
+            self._market = await self.hass.async_add_executor_job(market, html)
+        except (ClientError, OSError, TimeoutError, ValueError, TypeError,
+                KeyError, AttributeError, ArithmeticError):
+            _LOGGER.debug("Tenergy unavailable, retaining cached minutes")
 
     async def _async_update_data(self):
         if self.hass.loop.time() < self._retry_at:
             raise UpdateFailed("Waiting before next price request")
         try:
             prices = await self.client.async_get_prices()
+            await self._refresh_market()
             now = dt_util.utcnow()
             self._select(prices, now)
             self.values["last_update"] = now
@@ -54,6 +80,7 @@ class BalansEnergieCoordinator(DataUpdateCoordinator):
 
     def _select(self, prices, now):
         self.values = dashboard_values(prices, now, self.values.get("latest"))
+        self.values.update(combined(self.values, self._market, now))
 
     @callback
     def start_clock(self):

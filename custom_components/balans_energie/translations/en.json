@@ -78,6 +78,18 @@
       },
       "matched_energy_24h": {
         "name": "Matched energy (last 24 hours)"
+      },
+      "selected_import": {
+        "name": "Import with estimates"
+      },
+      "indicative_export": {
+        "name": "Indicative export"
+      },
+      "import_source": {
+        "name": "Import source"
+      },
+      "import_quality": {
+        "name": "Import quality"
       }
     },
     "binary_sensor": {

@@ -39,6 +39,18 @@
       },
       "matched_energy_24h": {
         "default": "mdi:lightning-bolt"
+      },
+      "selected_import": {
+        "default": "mdi:transmission-tower-import"
+      },
+      "indicative_export": {
+        "default": "mdi:transmission-tower-export"
+      },
+      "import_source": {
+        "default": "mdi:source-branch"
+      },
+      "import_quality": {
+        "default": "mdi:list-status"
       }
     },
     "binary_sensor": {

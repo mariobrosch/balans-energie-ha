@@ -1,18 +1,18 @@
 ---
-name: Probleem melden
-about: Meld een fout in de integratie of de dashboardkaart
+name: Report a bug
+about: Report a problem with the integration or dashboard card
 ---
 
-Deel geen wachtwoorden, e-mailadressen, installatie-ID's, cookies, tokens, volledige
-URL's, netwerktraces of onbewerkte API-antwoorden. Controleer ook screenshots.
+Remove passwords, email addresses, installation IDs, cookies, tokens, full URLs,
+network traces and raw API responses. Check screenshots too.
 
-### Omgeving
-- Home Assistant-versie en installatiemethode
-- Versie van Balans Energie
-- Browser en schermbreedte bij kaartproblemen
+### Environment
+- Home Assistant version and installation method
+- Balans Energie version
+- Browser and screen width for card issues
 
-### Stappen om het probleem te herhalen
+### Steps to reproduce
 
-### Verwacht en waargenomen gedrag
+### Expected and actual behavior
 
-### Tijdstip, tijdzone en status van de verbinding
+### Time, time zone and connection status

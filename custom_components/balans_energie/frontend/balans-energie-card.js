@@ -28,7 +28,9 @@ function defaultSource(groups) {
 }
 
 function imbalanceView(data, chart, label, now) {
-  const current = data.get("onbalans_import"), last = data.get("last_import");
+  const selected = data.get("selected_import");
+  const estimate = selected?.attributes.source === "Tenergy";
+  const current = estimate ? selected : data.get("onbalans_import"), last = data.get("last_import");
   const start = Date.parse(current?.attributes.period_start);
   const recent = Date.parse(last?.attributes.period_start);
   const value = start <= now && now < start + quarter ? numeric(current.state) : null;
@@ -37,31 +39,39 @@ function imbalanceView(data, chart, label, now) {
   const status = [];
   if (data.get("connection")?.state === "off") status.push("Verbinding verbroken");
   else if (value === null) status.push("Geen waarde voor dit kwartier");
+  else if (estimate) status.push("Tenergy · indicatief");
   else {
+    status.push("Balans");
     if (current.attributes.provisional === true) status.push("Voorlopig");
     if (current.attributes.fresh === false) status.push("Niet recent");
   }
   const end = Math.floor(now/quarter)*quarter + quarter;
   const from = end - 96*quarter;
-  const history = data.get("price_count")?.attributes.history || [];
-  const rows = history.map(p=>({t:Date.parse(p.start),v:numeric(p.value)}))
+  const feed = data.get("indicative_export");
+  const exportValue = Date.parse(feed?.attributes.period_start) === end-quarter ? numeric(feed.state) : null;
+  const history = data.get("import_source")?.attributes.history ?? data.get("price_count")?.attributes.history ?? [];
+  const rows = history.map(p=>({t:Date.parse(p.start),v:numeric(p.value),market:p.source==="Tenergy"}))
     .filter(p=>p.t>=from && p.t<end && p.v!==null);
   const max = Math.max(0,...rows.map(p=>p.v)), min = Math.min(0,...rows.map(p=>p.v));
   const y = v => 124-112*(v-min)/(max-min||1);
-  const bars = rows.map(({t,v})=>
+  const bars = rows.map(({t,v,market})=>
     `<rect x="${(t-from)/quarter*10+1}" width="8" y="${Math.min(y(v),y(0))}"
-      height="${Math.max(1,Math.abs(y(v)-y(0)))}" fill="var(--${v<0?"neg":"accent"})">
-      <title>${period(t)} · ${raw(v)}</title></rect>`).join("");
+      height="${Math.max(1,Math.abs(y(v)-y(0)))}" fill="var(--${market?"market":"accent"})">
+      <title>${period(t)} · ${market?"Tenergy (indicatief)":"Balans"} · ${raw(v)}</title></rect>`).join("");
   const plot = !chart ? "" : `<div class="detail">Afgelopen 24 uur · ${rows.length} van 96 kwartieren</div>
+    <small class="legend">Balans</small>
+    ${rows.some(p=>p.market)?'<small class="legend market">Tenergy · indicatief</small>':""}
     <svg viewBox="0 0 960 136" preserveAspectRatio="none" role="img" aria-label="Onbalanswaarden van de afgelopen 24 uur">
     <path d="M0 ${y(0)}H960" stroke="currentColor" opacity=".4"/>${bars}</svg>
     <div class="axis">${[0,6,12,18,24].map(h=>`<span>${clock.format(from+h*3600000)}</span>`).join("")}</div>`;
   return `<header><span class="title">Balans Energie</span><small class="badge">${label}</small></header>
-    <div class="prices"><div><small>Nu · ${period(end-quarter)}</small><strong>${raw(value)}</strong>
+    <div class="prices"><div><small>Afname nu · ${period(end-quarter)}</small><strong>${raw(value)}</strong>
     <small>${status.join(" · ")}</small></div>
-    <div><small>Laatst bekend</small><strong>${raw(previous)}</strong>
+    <div><small>Laatste Balans-waarde</small><strong>${raw(previous)}</strong>
     <small>${Number.isFinite(recent)?period(recent):""}${age===null?"":" · "+age+" min oud"}</small></div></div>
-    ${plot}<p><small>Ruwe onbalanswaarde voor afname · Geen contracttarief</small></p>`;
+    ${feed ? `<div class="detail">Teruglevering nu <b>${exportValue===null?"—":raw(exportValue)+" €/kWh"}</b></div>
+    <small>Tenergy · indicatief</small>` : ""}
+    ${plot}<p><small>Afname · ruwe Balans-waarde of Tenergy-indicatie · Geen contracttarief</small></p>`;
 }
 
 function summaryView(data) {
@@ -87,7 +97,7 @@ function summaryView(data) {
 
 const css = `
 :host{display:block;--muted:var(--secondary-text-color,#777);--soft:color-mix(in srgb,currentColor 6%,transparent);
- --accent:var(--primary-color,#0789aa);--neg:#508df0}
+ --accent:var(--primary-color,#0789aa);--market:#cb7919}
 ha-card{display:block;padding:18px;color:var(--primary-text-color);font-variant-numeric:tabular-nums;container-type:inline-size}
 header,.prices,.detail{display:flex;align-items:center;gap:8px}
 header,.detail{justify-content:space-between}
@@ -101,6 +111,9 @@ small,.muted,.axis{font-size:12px;color:var(--muted);font-weight:400}
 strong{font-size:clamp(18px,7cqw,30px);display:block;line-height:1.55;letter-spacing:-.03em}
 .detail{margin:16px 0 6px;font-size:13px;min-height:20px}
 .detail{flex-wrap:wrap}
+.legend{display:inline-flex;align-items:center;gap:5px;margin-right:10px}
+.legend::before{content:"";width:9px;height:9px;border-radius:2px;background:var(--accent)}
+.legend.market::before{background:var(--market)}
 .summary{margin-top:16px;border-top:1px solid var(--divider-color,#8884)}
 .summary h3{font-size:14px;margin:14px 0}
 .summary-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}

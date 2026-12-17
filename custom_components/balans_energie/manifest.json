@@ -20,5 +20,5 @@
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/mariobrosch/balans-energie-ha/issues",
   "requirements": [],
-  "version": "0.9.2"
+  "version": "0.10.0"
 }
