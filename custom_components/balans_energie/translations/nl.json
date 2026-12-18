@@ -18,10 +18,16 @@
         }
       },
       "reconfigure": {
-        "title": "Installatie-ID",
-        "description": "Laat dit veld leeg voor automatische herkenning bij het inloggen.",
+        "title": "Installatie en tarieven",
+        "description": "Laat dit veld leeg voor automatische herkenning bij het inloggen. Alle tarieven zijn schattingen. Vul correcties exclusief btw in. Gebruik een negatief bedrag voor inhoudingen. Laat op nul om de bronprijs te behouden.",
         "data": {
-          "installation": "Installatie-ID"
+          "installation": "Installatie-ID",
+          "import_tax": "Afname · belasting (EUR/kWh)",
+          "import_fee": "Afname · opslag (EUR/kWh)",
+          "import_vat": "Afname · btw (%)",
+          "export_tax": "Teruglevering · belasting (EUR/kWh)",
+          "export_fee": "Teruglevering · opslag (EUR/kWh)",
+          "export_vat": "Teruglevering · btw (%)"
         }
       }
     },
@@ -90,6 +96,18 @@
       },
       "import_quality": {
         "name": "Kwaliteit afname"
+      },
+      "epex_price": {
+        "name": "EPEX marktprijs NL"
+      },
+      "epex_tomorrow": {
+        "name": "EPEX minimum morgen"
+      },
+      "effective_import": {
+        "name": "Effectieve afnameprijs (indicatief)"
+      },
+      "effective_export": {
+        "name": "Effectieve terugleverprijs (indicatief)"
       }
     },
     "binary_sensor": {

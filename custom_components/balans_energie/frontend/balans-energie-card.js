@@ -52,17 +52,31 @@ function imbalanceView(data, chart, label, now) {
   const history = data.get("import_source")?.attributes.history ?? data.get("price_count")?.attributes.history ?? [];
   const rows = history.map(p=>({t:Date.parse(p.start),v:numeric(p.value),market:p.source==="Tenergy"}))
     .filter(p=>p.t>=from && p.t<end && p.v!==null);
-  const max = Math.max(0,...rows.map(p=>p.v)), min = Math.min(0,...rows.map(p=>p.v));
+  const spot = (data.get("epex_price")?.attributes.history ?? [])
+    .map(p=>({t:Date.parse(p.start),v:numeric(p.value)}))
+    .filter(p=>p.t>=from && p.t<end && p.v!==null);
+  const scale = [...rows,...spot].map(p=>p.v);
+  const max = Math.max(0,...scale), min = Math.min(0,...scale);
   const y = v => 124-112*(v-min)/(max-min||1);
   const bars = rows.map(({t,v,market})=>
     `<rect x="${(t-from)/quarter*10+1}" width="8" y="${Math.min(y(v),y(0))}"
       height="${Math.max(1,Math.abs(y(v)-y(0)))}" fill="var(--${market?"market":"accent"})">
       <title>${period(t)} · ${market?"Tenergy (indicatief)":"Balans"} · ${raw(v)}</title></rect>`).join("");
+  const line = spot.map(({t,v},i)=>{
+    const x = (t-from)/quarter*10;
+    const prev = spot[i-1];
+    const join = prev?.t===t-quarter ? `M${x} ${y(prev.v)}V${y(v)}` : `M${x} ${y(v)}`;
+    return `<path d="${join}h10" vector-effect="non-scaling-stroke">
+      <title>${period(t)} · EPEX NL · ${raw(v)} €/kWh</title></path>`;
+  }).join("");
+  const priceNow = spot.find(p=>p.t===end-quarter);
   const plot = !chart ? "" : `<div class="detail">Afgelopen 24 uur · ${rows.length} van 96 kwartieren</div>
     <small class="legend">Balans</small>
     ${rows.some(p=>p.market)?'<small class="legend market">Tenergy · indicatief</small>':""}
-    <svg viewBox="0 0 960 136" preserveAspectRatio="none" role="img" aria-label="Onbalanswaarden van de afgelopen 24 uur">
-    <path d="M0 ${y(0)}H960" stroke="currentColor" opacity=".4"/>${bars}</svg>
+    ${line?`<small class="legend spot">EPEX NL${priceNow?" · "+raw(priceNow.v)+" €/kWh":""}</small>`:""}
+    <svg viewBox="0 0 960 136" preserveAspectRatio="none" role="img" aria-label="Onbalans en EPEX NL van de afgelopen 24 uur">
+    <path d="M0 ${y(0)}H960" stroke="currentColor" opacity=".4"/>${bars}
+    <g class="spot-line" stroke="var(--spot)" stroke-width="2" fill="none">${line}</g></svg>
     <div class="axis">${[0,6,12,18,24].map(h=>`<span>${clock.format(from+h*3600000)}</span>`).join("")}</div>`;
   return `<header><span class="title">Balans Energie</span><small class="badge">${label}</small></header>
     <div class="prices"><div><small>Afname nu · ${period(end-quarter)}</small><strong>${raw(value)}</strong>
@@ -97,7 +111,7 @@ function summaryView(data) {
 
 const css = `
 :host{display:block;--muted:var(--secondary-text-color,#777);--soft:color-mix(in srgb,currentColor 6%,transparent);
- --accent:var(--primary-color,#0789aa);--market:#cb7919}
+ --accent:var(--primary-color,#0789aa);--market:#cb7919;--spot:#9272ee}
 ha-card{display:block;padding:18px;color:var(--primary-text-color);font-variant-numeric:tabular-nums;container-type:inline-size}
 header,.prices,.detail{display:flex;align-items:center;gap:8px}
 header,.detail{justify-content:space-between}
@@ -113,6 +127,7 @@ strong{font-size:clamp(18px,7cqw,30px);display:block;line-height:1.55;letter-spa
 .detail{flex-wrap:wrap}
 .legend{display:inline-flex;align-items:center;gap:5px;margin-right:10px}
 .legend::before{content:"";width:9px;height:9px;border-radius:2px;background:var(--accent)}
+.legend.spot::before{background:var(--spot);width:14px;height:3px}
 .legend.market::before{background:var(--market)}
 .summary{margin-top:16px;border-top:1px solid var(--divider-color,#8884)}
 .summary h3{font-size:14px;margin:14px 0}

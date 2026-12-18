@@ -51,6 +51,18 @@
       },
       "import_quality": {
         "default": "mdi:list-status"
+      },
+      "epex_price": {
+        "default": "mdi:currency-eur"
+      },
+      "epex_tomorrow": {
+        "default": "mdi:currency-eur"
+      },
+      "effective_import": {
+        "default": "mdi:currency-eur"
+      },
+      "effective_export": {
+        "default": "mdi:currency-eur"
       }
     },
     "binary_sensor": {

@@ -18,10 +18,16 @@
         }
       },
       "reconfigure": {
-        "title": "Installation ID",
-        "description": "Leave blank to detect the installation at login.",
+        "title": "Installation and rates",
+        "description": "Leave blank to detect the installation at login. Rates are estimates. Enter adjustments before VAT. Use negative amounts for deductions. Leave at zero for unadjusted prices.",
         "data": {
-          "installation": "Installation ID"
+          "installation": "Installation ID",
+          "import_tax": "Import · tax (EUR/kWh)",
+          "import_fee": "Import · fee (EUR/kWh)",
+          "import_vat": "Import · VAT (%)",
+          "export_tax": "Export · tax (EUR/kWh)",
+          "export_fee": "Export · fee (EUR/kWh)",
+          "export_vat": "Export · VAT (%)"
         }
       }
     },
@@ -90,6 +96,18 @@
       },
       "import_quality": {
         "name": "Import quality"
+      },
+      "epex_price": {
+        "name": "EPEX market price NL"
+      },
+      "epex_tomorrow": {
+        "name": "EPEX minimum tomorrow"
+      },
+      "effective_import": {
+        "name": "Effective import price (estimate)"
+      },
+      "effective_export": {
+        "name": "Effective export price (estimate)"
       }
     },
     "binary_sensor": {

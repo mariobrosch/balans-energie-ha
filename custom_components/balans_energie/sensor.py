@@ -4,6 +4,7 @@ from homeassistant.const import EntityCategory, UnitOfTime
 from homeassistant.util import dt as dt_util
 
 from .coordinator import SummaryCoordinator
+from .epex import ATTRIBUTION, PRICE_KEYS
 from .entity import BalansEntity
 from .live import SUMMARY_FIELDS
 
@@ -32,6 +33,15 @@ INDICATIONS = tuple(
 )
 
 
+ENERGY_PRICES = tuple(
+    SensorEntityDescription(
+        key=key, translation_key=key, native_unit_of_measurement="EUR/kWh",
+        suggested_display_precision=5,
+    )
+    for key in PRICE_KEYS
+)
+
+
 SUMMARY_SENSORS = tuple(
     SensorEntityDescription(
         key=key, translation_key=key,
@@ -48,7 +58,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
     await summary.async_refresh()
     async_add_entities(SummarySensor(summary, entry.entry_id, desc) for desc in SUMMARY_SENSORS)
     async_add_entities(BalansPriceSensor(entry.runtime_data, entry.entry_id, desc)
-                       for desc in INDICATIONS)
+                       for desc in INDICATIONS + ENERGY_PRICES)
 
 
 class SummarySensor(BalansEntity, SensorEntity):
@@ -89,6 +99,16 @@ class BalansPriceSensor(BalansEntity, SensorEntity):
         values = self.coordinator.values
         attrs = {"source": "dashboard", "balans_key": key,
                  "balans_entry": self.coordinator.config_entry.entry_id}
+        if key in PRICE_KEYS:
+            attrs.update(source="EPEX", attribution=ATTRIBUTION, period_start=values["selected_start"])
+            if key == "epex_price":
+                attrs["history"] = values["epex_history"]
+            elif key == "epex_tomorrow":
+                attrs.pop("period_start")
+                attrs["prices"] = values["epex_forecast"]
+            else:
+                attrs.update(source=values[key + "_source"], quality="indicative")
+            return attrs
         if key in ("selected_import", "import_source", "import_quality", "indicative_export"):
             export = key == "indicative_export"
             attrs.update(period_start=values["selected_start"],

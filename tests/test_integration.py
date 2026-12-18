@@ -82,13 +82,17 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
             sensors, binary = [], []
             await setup_sensors(self.hass, entry, sensors.extend)
             await setup_binary(self.hass, entry, binary.extend)
-            self.assertEqual(len(sensors), 17)
-            public.get.assert_called_once()
+            self.assertEqual(len(sensors), 21)
+            self.assertEqual(public.get.call_count, 2)
             self.assertGreater(coordinator._next_market - self.hass.loop.time(), 590)
             self.assertEqual(sensors[13].native_value, Decimal("0.09111"))
             self.assertIsNone(sensors[14].native_value)
             self.assertEqual(sensors[15].native_value, "Balans")
             self.assertEqual(sensors[16].native_value, "stale")
+            self.assertEqual(sensors[19].native_value, Decimal("0.09111"))
+            self.assertEqual(sensors[19].extra_state_attributes["source"], "Balans")
+            self.assertEqual(sensors[20].native_unit_of_measurement, "EUR/kWh")
+            self.assertFalse(sensors[20].available)
             summary = sensors[5].coordinator
             self.assertEqual(summary.update_interval.total_seconds(), 300)
             self.assertIsNone(sensors[5].native_value)
@@ -129,6 +133,28 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
             fetch.side_effect = PriceError("invalid_auth")
             with self.assertRaises(ConfigEntryAuthFailed):
                 await coordinator._async_update_data()
+
+    async def test_public_cache(self):
+        from datetime import datetime, timezone
+        from custom_components.balans_energie.coordinator import BalansEnergieCoordinator
+
+        coordinator = BalansEnergieCoordinator(self.hass, self.entry, MagicMock())
+        public = MagicMock()
+        response = public.get.return_value.__aenter__.return_value
+        response.status = 200
+        response.json = AsyncMock(return_value={
+            "unit": "EUR / MWh", "unix_seconds": [900], "price": [45]})
+        with patch("homeassistant.helpers.aiohttp_client.async_get_clientsession",
+                   return_value=public):
+            await coordinator._refresh_spot()
+            await coordinator._refresh_spot()
+            public.get.assert_called_once()
+            coordinator._next_spot = 0
+            response.json.side_effect = TimeoutError()
+            await coordinator._refresh_spot()
+        coordinator._select((), datetime.fromtimestamp(900, timezone.utc))
+        self.assertEqual(coordinator.values["effective_export"], Decimal("0.045"))
+        self.assertEqual(coordinator.values["effective_import_source"], "EPEX")
 
     async def test_installation_reconfigure(self):
         from unittest.mock import MagicMock

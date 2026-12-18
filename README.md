@@ -2,9 +2,9 @@
 
 ![Balans Energie](custom_components/balans_energie/brand/icon.png)
 
-See the current imbalance value for electricity imports, the last value reported by Balans and a rolling 24-hour chart. The integration includes 18 entities and a dashboard card with Dutch labels. It works without Modbus.
+See the current imbalance value for electricity imports, the last value reported by Balans and a rolling 24-hour chart. The integration includes 22 entities and a dashboard card with Dutch labels. It works without Modbus.
 
-<img src="docs/dashboard.png" width="460" alt="Example showing Balans values and orange Tenergy estimates on a quarter-hour chart">
+<img src="docs/dashboard.png" width="460" alt="Example showing Balans values and orange Tenergy estimates and a purple EPEX line on a quarter-hour chart">
 
 *The screenshot uses fictional data. Gaps indicate missing values.*
 
@@ -21,6 +21,18 @@ You need Home Assistant 2026.12.1 or later and a Balans Energie dashboard accoun
 5. Under **Edit dashboard → Add card**, choose **Balans Energie**. Refresh your browser if the card does not appear after an update.
 
 For manual installation, copy `custom_components/balans_energie` into `config/custom_components/`, restart Home Assistant and continue from step 3.
+
+## Energy dashboard in 0.11.0
+
+Select **Effective import price (estimate)** for grid consumption and **Effective export price (estimate)** for grid return. Both are current EUR/kWh prices. Keep your existing cumulative kWh meters. The source attribute shows which price was used.
+
+- Import uses the Balans quarter, then Tenergy, then Dutch day-ahead prices. This assumes the raw Balans value is EUR/kWh, including provisional or stale reports for that quarter.
+- Export uses Tenergy, then Dutch day-ahead prices. Balans provides no verified quarter-hour export price here.
+- Under **Reconfigure**, set each direction separately. The calculation is (source + tax + fee) × (1 + VAT / 100). All adjustments default to zero. Enter deductions as negative fees. Check for tax already included by the source. Estimates can change during a quarter and do not retroactively correct recorded costs.
+
+The purple step line and EPEX market price show unadjusted Dutch day-ahead data. EPEX minimum tomorrow exposes the available quarters in its prices attribute, using Dutch calendar days. No separate integration or token is needed. A public request every 15 minutes retrieves yesterday through tomorrow without dashboard credentials. Cached prices apply only to their own quarters. Missing data leaves gaps.
+
+Source [Energy-Charts](https://api.energy-charts.info/) / Bundesnetzagentur | SMARD.de under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Converted from EUR/MWh to EUR/kWh.
 
 ## Reading the dashboard
 

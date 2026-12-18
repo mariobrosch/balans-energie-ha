@@ -1,4 +1,5 @@
 """One shared poll for all price sensors."""
+import asyncio
 from datetime import timedelta
 import logging
 
@@ -10,6 +11,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from homeassistant.util import dt as dt_util
 
+from . import epex
 from .tenergy import URL, combined, market
 from .dashboard import dashboard_values
 from .const import DOMAIN
@@ -31,6 +33,35 @@ class BalansEnergieCoordinator(DataUpdateCoordinator):
         self.values = {}
         self._market = ({}, {})
         self._next_market = 0.0
+        self._spot = {}
+        self._next_spot = 0.0
+
+    async def _refresh_spot(self):
+        from homeassistant.helpers.aiohttp_client import async_get_clientsession
+        from .prices import retry_after_seconds
+
+        clock = self.hass.loop.time()
+        if clock < self._next_spot:
+            return
+        self._next_spot = clock + 900
+        try:
+            session = async_get_clientsession(self.hass)
+            async with session.get(epex.URL, params=epex.query(dt_util.utcnow()),
+                                   timeout=10, allow_redirects=False) as response:
+                if response.status != 200:
+                    self._next_spot = clock + max(
+                        900, retry_after_seconds(response.headers.get("Retry-After"))
+                    )
+                    return
+                prices = epex.parse_prices(await response.json())
+            if prices:
+                cutoff = int(dt_util.utcnow().timestamp()) - 86400
+                self._spot = {k: v for k, v in self._spot.items() if k >= cutoff}
+                self._spot.update(prices)
+        except (ClientError, OSError, TimeoutError, ValueError, TypeError,
+                KeyError, AttributeError, ArithmeticError):
+            _LOGGER.debug("Energy-Charts unavailable, retaining cached quarters")
+
 
     async def _refresh_market(self):
         from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -59,7 +90,7 @@ class BalansEnergieCoordinator(DataUpdateCoordinator):
             raise UpdateFailed("Waiting before next price request")
         try:
             prices = await self.client.async_get_prices()
-            await self._refresh_market()
+            await asyncio.gather(self._refresh_market(), self._refresh_spot())
             now = dt_util.utcnow()
             self._select(prices, now)
             self.values["last_update"] = now
@@ -81,6 +112,7 @@ class BalansEnergieCoordinator(DataUpdateCoordinator):
     def _select(self, prices, now):
         self.values = dashboard_values(prices, now, self.values.get("latest"))
         self.values.update(combined(self.values, self._market, now))
+        epex.select(self.values, self._spot, now, self.config_entry.data)
 
     @callback
     def start_clock(self):
@@ -102,7 +134,7 @@ class BalansEnergieCoordinator(DataUpdateCoordinator):
     @callback
     def _boundary(self, now):
         self._schedule_boundary(now)
-        if self.last_update_success and self.data:
+        if self.last_update_success and self.data is not None:
             last = self.values["last_update"]
             self._select(self.data, now)
             self.values["last_update"] = last

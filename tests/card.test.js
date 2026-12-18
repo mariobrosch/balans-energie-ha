@@ -36,5 +36,13 @@ window.dashboardTest = (() => {
   if(root.querySelector("strong").textContent!=="-0,04000" ||
      !root.querySelector("ha-card").textContent.includes("0,00000 €/kWh") ||
      !root.querySelector("svg title").textContent.includes("Tenergy")) throw Error("Market indication");
+  add("second","epex_price",0,{history:[3,1,0].map(i=>({
+    start:new Date(start-i*900000).toISOString(),value:-i/100
+  }))});
+  card.hass={states};
+  const points=root.querySelectorAll(".spot-line path");
+  if(points.length!==3 || points[1].getAttribute("d").includes("V") ||
+     !points[2].getAttribute("d").includes("V") ||
+     !root.querySelector(".legend.spot").textContent.includes("0,00000")) throw Error("EPEX steps");
   return "Dashboard checks passed";
 })();

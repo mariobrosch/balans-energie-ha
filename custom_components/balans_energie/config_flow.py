@@ -8,6 +8,7 @@ from homeassistant import config_entries
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, TextSelectorType
 
+from .epex import TARIFFS
 from .live import DashboardClient
 from .const import DOMAIN
 from .prices import PriceError
@@ -30,6 +31,7 @@ class BalansEnergieConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 errors["installation"] = "invalid_installation"
             else:
                 data = dict(entry.data)
+                data.update({k: user_input[k] for k in TARIFFS if k in user_input})
                 if installation:
                     data["installation"] = installation
                 else:
@@ -38,6 +40,12 @@ class BalansEnergieConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return self.async_show_form(
             step_id="reconfigure",
             data_schema=vol.Schema({
+                **{
+                    vol.Optional(k, default=entry.data.get(k, 0.0)): vol.All(
+                        vol.Coerce(float), vol.Range(min=0, max=100) if k.endswith("_vat")
+                        else vol.Range(min=-100, max=100)
+                    ) for k in TARIFFS
+                },
                 vol.Optional("installation", description={
                     "suggested_value": entry.data.get("installation", "")
                 }): str,
