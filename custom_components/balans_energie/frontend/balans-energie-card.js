@@ -118,7 +118,7 @@ function batteryView(data) {
   if (numeric(item.state) === null || !Number.isFinite(stamp) || Date.now()-stamp > 35*60000)
     return '<section class="summary battery"><h3>Batterijresultaat</h3>Geen actuele berekening</section>';
   const cash = new Intl.NumberFormat("nl-NL",{style:"currency",currency:"EUR"});
-  const money = n => numeric(n) === null ? "—" : cash.format(+n);
+  const money = n => numeric(n) === null ? "—" : cash.format(Math.abs(+n)<0.005 ? 0 : +n);
   const number = (v,places=1) => numeric(v) === null ? "—" : (+v).toFixed(places).replace(".",",");
   const percent = v => numeric(v) === null ? "—" : number(v*100)+"%";
   const label = v => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ?
@@ -139,6 +139,8 @@ function batteryView(data) {
     </div>
     <div class="battery-days">${days.map(d=>`<div><small>${label(d.date)}</small><b>${money(d.result)}</b></div>`).join("")}</div>
     <small>Meetdekking ${percent(a.coverage)} · ${number(a.estimated,0)} van ${number(a.quarters,0)} kwartieren met voorlopige prijs</small>
+    <small>Gemeten lading · ${number(a.observed_soc,0)}% · voorraad geschat</small>
+    ${a.reference ? "<small>Rekenvoorbeeld met historische tariefcomponenten</small>" : ""}
     <small>Mijnbatterij · lokale proef, geen verzending</small>
   </section>`;
 }

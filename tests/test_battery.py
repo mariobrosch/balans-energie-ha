@@ -39,7 +39,7 @@ class BatteryTests(unittest.TestCase):
         self.assertAlmostEqual(result["eta_out"], .9)
         self.assertAlmostEqual(result["opening_kwh"], 24)
         self.assertEqual(result["quarters"], 2)
-        self.assertEqual(result["simulated"], 6)
+        self.assertEqual(result["simulated"], 7)
         self.assertFalse(result["uploaded"])
         self.assertAlmostEqual(result["previous"]["result"], 8.64*.2-12*.1)
         self.assertEqual(result, calculate(json.loads(json.dumps(data)), now))
@@ -47,6 +47,15 @@ class BatteryTests(unittest.TestCase):
         revised = calculate(data, now)
         self.assertAlmostEqual(result["cost"]-revised["cost"], .05)
         self.assertEqual(result["result"],revised["result"])
+
+    def test_future_reference(self):
+        data = feed()
+        data["terms"][0]["until"] = "2026-12-20"
+        with self.assertRaises(ValueError):
+            calculate(data,data["generated"])
+        data["terms"].append(dict(data["terms"][0], **{
+            "from": "2026-12-20", "until": None, "reference": True}))
+        self.assertTrue(calculate(data,data["generated"])["reference"])
 
     def test_stale(self):
         data = feed()

@@ -41,9 +41,12 @@ def fit(rows, start, end):
 
 def tariffs(terms, stamp, prices):
     label = datetime.fromtimestamp(stamp, NL).date().isoformat()
-    term, = [v for v in terms if v["from"] <= label < v["until"]]
+    term, = [v for v in terms if v["from"] <= label and
+             (v.get("until") is None or label < v["until"])]
     fee, multiplier = _amount(term["fee"]), _amount(term["multiplier"])
     buy, sell, source = prices
+    if term.get("reference"):
+        source = "reference"
     return (None if buy is None else _amount(buy)*multiplier+fee,
             None if sell is None else _amount(sell)*multiplier-fee, source)
 
@@ -98,12 +101,14 @@ def calculate(data, now):
         co = _amount(co if 0 < co <= 1 else eta_out)
         savings = trading = spent = released = ZERO
         estimated = 0
+        reference = False
         intervals = []
         for stamp,q in zip(range(t,stop,900),block,strict=True):
             if q["covered"] < 810 or not q.get("price"):
                 raise ValueError("Missing interval")
             buy, sell, source = tariffs(data["terms"], stamp, q["price"])
             estimated += int(source != "history")
+            reference |= source == "reference"
             for side, energy, share in q["runs"]:
                 ac, grid = _amount(energy), _amount(share)
                 if side == "in":
@@ -135,14 +140,13 @@ def calculate(data, now):
             stock = Stock(measured, stock.cost)
         day = dict(date=label, result=float(savings+trading), savings=float(savings),
                    trading=float(trading), spent=float(spent), released=float(released),
-                   estimated=estimated, quarters=len(block), coverage=sums["covered"]/(stop-t),
+                   estimated=estimated, reference=reference, quarters=len(block), coverage=sums["covered"]/(stop-t),
                    observed_soc=soc, correction=float(delta), cost=float(stock.cost),
                    stock=float(stock.energy), complete=stop==midnight)
         daily.append(day)
-        if stop == midnight:
-            messages = drafts(label, dict(day, intervals=intervals))
-            for path, body in messages.items():
-                simulate(simulated, path, body, day["coverage"])
+        messages = drafts(label, dict(day, intervals=intervals), partial=stop != midnight)
+        for path, body in messages.items():
+            simulate(simulated, path, body, day["coverage"])
         t = stop
     day = daily[-1]
     return {**day, "stamp":end, "through":datetime.fromtimestamp(end, NL).isoformat(),

@@ -13,11 +13,13 @@ def _fixed(value, digits):
     return format(number.quantize(Decimal(1).scaleb(-digits), rounding=ROUND_HALF_UP), "f")
 
 
-def drafts(label, day):
+def drafts(label, day, *, partial=False):
     """Allowlist the observed API fields. All previews stay test-only and invalid."""
     start, end = day_bounds(label)
     intervals = day["intervals"]
-    if len(intervals) != (end-start)//900:
+    if partial and 0 < len(intervals) < (end-start)//900:
+        end = start + 900*len(intervals)
+    elif len(intervals) != (end-start)//900:
         raise ValueError("Incomplete day")
     fields = {"charged": "batteryChargedKwh", "discharged": "batteryDischargedKwh",
               "import": "gridImportedKwh", "export": "gridExportedKwh"}
@@ -39,6 +41,8 @@ def drafts(label, day):
             "gridExportToday": _fixed(sum(r["export"] for r in intervals), 3)}
     if day.get("observed_soc") is not None:
         live["batteryCharge"] = _fixed(day["observed_soc"], 1)
+    if partial:
+        return {"/api/live": live}
     return {"/api/live": live, "/api/results/daily": {**shared, "date": label,
             "note": "Local estimate only", "intervals": records}}
 
