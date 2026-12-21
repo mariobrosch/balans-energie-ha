@@ -165,6 +165,21 @@ class DashboardClient:
             }
         return result
 
+    async def async_results(self, interval, period):
+        """Read a single provider period with the existing authenticated session."""
+        if not self.installation or not re.fullmatch(r"[a-zA-Z0-9_-]+", self.installation):
+            return None
+        async with self.session.get(
+            ORIGIN + f"/customer/{self.installation}/results-v2-api/",
+            params={"interval": interval, "period": period, "include_vat": "1",
+                    "include_delivery_cost": "1"},
+            timeout=TIMEOUT, allow_redirects=False,
+        ) as response:
+            check_status(response)
+            if response.content_type != "application/json":
+                raise PriceError("invalid_results")
+            return json.loads(await response.text(), parse_float=Decimal)
+
     async def async_get_summary(self):
         """Read the rolling summary with the dashboard's authenticated session."""
         if not self.installation and self._authenticated:

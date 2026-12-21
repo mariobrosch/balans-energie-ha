@@ -1,6 +1,6 @@
 /** Balans Energie – standalone Home Assistant card. */
 const tag = "balans-energie-card";
-const defaults = { mode: "standard", show_summary: true };
+const defaults = { mode: "standard", show_summary: true, show_market: true, show_results: true };
 const quarter = 900000;
 const clock = new Intl.DateTimeFormat("nl-NL", {
   timeZone: "Europe/Amsterdam", hour: "2-digit", minute: "2-digit",
@@ -86,6 +86,45 @@ function imbalanceView(data, chart, label, now) {
     ${feed ? `<div class="detail">Teruglevering nu <b>${exportValue===null?"—":raw(exportValue)+" €/kWh"}</b></div>
     <small>Tenergy · indicatief</small>` : ""}
     ${plot}<p><small>Afname · ruwe Balans-waarde of Tenergy-indicatie · Geen contracttarief</small></p>`;
+}
+
+function marketView(data) {
+  const signal = data.get("market_mode");
+  if (!signal) return "";
+  const attrs = signal.attributes;
+  const start = Date.parse(attrs.period_start);
+  const now = Date.now();
+  const live = start <= now && now < start + quarter && signal.state !== "unavailable";
+  const flag = key => live && attrs[key] === true ? "ja" : live && attrs[key] === false ? "nee" : "—";
+  const price = key => {
+    const row = data.get(key);
+    const value = numeric(row?.state);
+    if (!live || value === null || row.attributes.period_start !== attrs.period_start) return "—";
+    const source = row.attributes.source === "EPEX" ? "EPEX" : "Tenergy";
+    return value.toFixed(5).replace(".", ",") + " · " + source;
+  };
+  return `<section class="summary signals"><h3>Markt · indicatief in €/kWh</h3>
+    <div class="summary-grid">${["import","export"].map(d =>
+      `<div>${d === "import" ? "Afname" : "Teruglevering"}<b>${price("market_"+d)}</b>
+       aFRR ${flag("afrr_"+d)} · plan ${flag("dynamic_"+d)}</div>`).join("")}
+       <div>— = onbekend · geen afrekening</div></div></section>`;
+}
+
+function resultView(data) {
+  const month = data.get("provider_month");
+  if (!month) return "";
+  const money = new Intl.NumberFormat("nl-NL",{style:"currency",currency:"EUR"});
+  const line = (key,label) => {
+    const item = data.get("provider_"+key);
+    const value = numeric(item?.state);
+    const date = item?.attributes.period;
+    const period = /^\d{4}(-\d{2}){0,2}$/.test(date) ? date : "—";
+    return `<div>${label} · ${period}<b>${value === null ? "—" : money.format(value)}</b></div>`;
+  };
+  const count = numeric(month.attributes.completed_rows);
+  return `<section class="summary results"><h3>Balans · voordeel t.o.v. vast</h3>
+    <div class="summary-grid">${line("day","Laatste dag")}${line("month","Maand")}
+    ${line("year","Jaar")}<div>${count ?? "—"} verwerkte dagen deze maand · incl. btw en leveringskosten</div></div></section>`;
 }
 
 function summaryView(data) {
@@ -186,6 +225,8 @@ class BalansCard extends HTMLElement {
     };
     if (!data) return content("Balans Energie · Geen prijsbron beschikbaar");
     content(imbalanceView(data,this.chart,sourceName(id,this.groups),Date.now()) +
+      (this.config.show_market ? marketView(data) : "") +
+      (this.config.show_results ? resultView(data) : "") +
       (this.config.show_summary ? summaryView(data) : ""));
   }
 }
@@ -245,6 +286,8 @@ class BalansEditor extends HTMLElement {
     field("mode","Weergave",[["compact","Compact"],["standard","Standaard"]]);
     c.show_chart ??= c.mode !== "compact";
     field("show_chart","Prijsgrafiek");
+    field("show_market","Marktsignalen");
+    field("show_results","Voordeel t.o.v. vast");
     field("show_summary","Prijzen afgelopen 24 uur");
   }
 }

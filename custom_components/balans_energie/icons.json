@@ -75,6 +75,15 @@
       },
       "raw_export": {
         "default": "mdi:chart-line"
+      },
+      "provider_day": {
+        "default": "mdi:cash"
+      },
+      "provider_month": {
+        "default": "mdi:cash"
+      },
+      "provider_year": {
+        "default": "mdi:cash"
       }
     },
     "binary_sensor": {

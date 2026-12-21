@@ -3,7 +3,8 @@ from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, Sen
 from homeassistant.const import EntityCategory, UnitOfTime
 from homeassistant.util import dt as dt_util
 
-from .coordinator import SummaryCoordinator
+from .coordinator import ResultsCoordinator, SummaryCoordinator
+from .results import RESULT_KEYS
 from .epex import ATTRIBUTION, PRICE_KEYS
 from .entity import BalansEntity
 from .live import SUMMARY_FIELDS
@@ -68,6 +69,31 @@ async def async_setup_entry(hass, entry, async_add_entities):
     async_add_entities(SummarySensor(summary, entry.entry_id, desc) for desc in SUMMARY_SENSORS)
     async_add_entities(BalansPriceSensor(entry.runtime_data, entry.entry_id, desc)
                        for desc in INDICATIONS + ENERGY_PRICES + MARKET_SENSORS)
+
+
+    results = ResultsCoordinator(hass, entry, entry.runtime_data.client)
+    await results.async_refresh()
+    async_add_entities(ProviderSensor(results, entry.entry_id, SensorEntityDescription(
+        key=key, translation_key=key, native_unit_of_measurement="EUR",
+        suggested_display_precision=2,
+    )) for key in RESULT_KEYS)
+
+
+class ProviderSensor(BalansEntity, SensorEntity):
+    """Amounts for processed periods only. No cumulative statistics."""
+
+    @property
+    def native_value(self):
+        return (self.coordinator.data or {}).get(self.entity_description.key, {}).get(
+            "savings_vs_fixed_eur")
+
+    @property
+    def extra_state_attributes(self):
+        key = self.entity_description.key
+        return {**(self.coordinator.data or {}).get(key, {}), "balans_key": key,
+                "balans_entry": self.coordinator.config_entry.entry_id,
+                "source": "Balans", "comparison": "fixed", "include_vat": True,
+                "include_delivery_cost": True, "quality": "provider_reported"}
 
 
 class SummarySensor(BalansEntity, SensorEntity):

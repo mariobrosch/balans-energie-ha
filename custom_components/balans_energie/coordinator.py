@@ -233,3 +233,38 @@ class SummaryCoordinator(DataUpdateCoordinator):
             raise UpdateFailed(f"Dashboard summary: {error.reason}") from None
         except (ClientError, OSError, TimeoutError, ValueError, ArithmeticError):
             raise UpdateFailed("Cannot read dashboard summary") from None
+
+
+class ResultsCoordinator(DataUpdateCoordinator):
+    """Keep provider totals off the fast poll and retry only on a later refresh."""
+
+    def __init__(self, hass, entry, client):
+        super().__init__(hass, _LOGGER, config_entry=entry, name=f"{DOMAIN}_results",
+                         update_interval=timedelta(hours=2))
+        self.client = client
+        self._retry_at = 0.0
+
+    async def _async_update_data(self):
+        from .prices import retry_after_seconds
+        from .results import NL, provider_results
+
+        if self.hass.loop.time() < self._retry_at:
+            raise UpdateFailed("Waiting for provider")
+        today = dt_util.utcnow().astimezone(NL).date()
+        values = {}
+        for interval, period in (("month", today.strftime("%Y-%m")), ("year", str(today.year))):
+            try:
+                payload = await self.client.async_results(interval, period)
+                if payload is not None:
+                    values.update(provider_results(payload, interval, period, today))
+            except PriceError as error:
+                if error.reason == "rate_limited":
+                    self._retry_at = self.hass.loop.time() + retry_after_seconds(error.retry_after)
+                    break
+                if error.reason == "invalid_auth":
+                    break
+                _LOGGER.debug("Provider period unavailable")
+            except (ClientError, OSError, TimeoutError, ValueError, TypeError, KeyError,
+                    AttributeError, ArithmeticError):
+                _LOGGER.debug("Unable to read provider period")
+        return values

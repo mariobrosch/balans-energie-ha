@@ -82,7 +82,7 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
             sensors, binary = [], []
             await setup_sensors(self.hass, entry, sensors.extend)
             await setup_binary(self.hass, entry, binary.extend)
-            self.assertEqual(len(sensors), 25)
+            self.assertEqual(len(sensors), 28)
             self.assertEqual(public.get.call_count, 2)
             self.assertGreater(coordinator._next_market - self.hass.loop.time(), 590)
             self.assertEqual(sensors[13].native_value, Decimal("0.09111"))

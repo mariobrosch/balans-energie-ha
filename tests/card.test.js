@@ -44,5 +44,13 @@ window.dashboardTest = (() => {
   if(points.length!==3 || points[1].getAttribute("d").includes("V") ||
      !points[2].getAttribute("d").includes("V") ||
      !root.querySelector(".legend.spot").textContent.includes("0,00000")) throw Error("EPEX steps");
+  add("second","market_mode","afrr_import",{...attrs,afrr_import:true});
+  add("second","market_import",0,attrs);
+  add("second","provider_month",-2.5,{period:"2026-12",completed_rows:3});
+  card.hass={states};
+  if (!root.querySelector(".signals").textContent.includes("aFRR ja") ||
+      !root.querySelector(".results").textContent.includes("3 verwerkte dagen")) throw Error("Provider coverage");
+  card.setConfig({entry:"second",show_market:false,show_results:false});
+  if (root.querySelector(".results,.signals")) throw Error("Optional sections");
   return "Dashboard checks passed";
 })();

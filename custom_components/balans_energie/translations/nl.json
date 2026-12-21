@@ -120,6 +120,15 @@
       },
       "raw_export": {
         "name": "Ruwe onbalanswaarde teruglevering"
+      },
+      "provider_day": {
+        "name": "Voordeel t.o.v. vast · laatste dag"
+      },
+      "provider_month": {
+        "name": "Voordeel t.o.v. vast · maand"
+      },
+      "provider_year": {
+        "name": "Voordeel t.o.v. vast · jaar"
       }
     },
     "binary_sensor": {

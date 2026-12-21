@@ -120,6 +120,15 @@
       },
       "raw_export": {
         "name": "Export imbalance raw value"
+      },
+      "provider_day": {
+        "name": "Savings versus fixed · latest day"
+      },
+      "provider_month": {
+        "name": "Savings versus fixed · month"
+      },
+      "provider_year": {
+        "name": "Savings versus fixed · year"
       }
     },
     "binary_sensor": {
