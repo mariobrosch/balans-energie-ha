@@ -2,7 +2,7 @@
 
 ![Balans Energie](custom_components/balans_energie/brand/icon.png)
 
-See the current imbalance value for electricity imports, the last value reported by Balans and a rolling 24-hour chart. The integration includes 26 entities and a dashboard card with Dutch labels. It works without Modbus.
+See the current imbalance value for electricity imports, the last value reported by Balans and a rolling 24-hour chart. The integration includes 29 entities by default and a dashboard card with Dutch labels. It works without Modbus.
 
 <img src="docs/dashboard.png" width="460" alt="Example showing Balans values and orange Tenergy estimates and a purple EPEX line on a quarter-hour chart">
 
@@ -98,3 +98,44 @@ Evidence expires after three minutes at selection time. The first three minutes 
 If login returns no installation ID, the summary checks the customer index for a single dashboard link. With multiple installations, select the ID explicitly through reconfiguration.
 
 Run `python -m unittest discover -s tests` with requirements-dev.txt installed. Open tests/card.html via a local HTTP server to run the browser checks.
+
+## Test release 0.12.0b5
+
+The provider day, month and year sensors show savings against a fixed contract as reported by Balans. Their attributes include the alternative dynamic comparison, energy and monetary amounts when available. They are snapshots, not cumulative meters. Each period is requested separately with VAT and delivery included. The day sensor uses the latest processed day within the current month. An empty month leaves the day unknown. Do not sum daily comparisons to estimate monthly results.
+
+Every two hours, the results coordinator checks the latest completed day against its quarter amounts. It separately compares bare imbalance prices with the [public TenneT settlement table](https://www.tennet.eu/nl-en/settlement-prices-table) for that date. Only the date is requested from TenneT using the public session. No account information is sent. The comparison skips day-ahead, aFRR and unpriced rows. The number of compared prices counts both directions, so it can exceed the number of quarters. Missing checks never change provider values. Live market evidence remains indicative. Completed observations are kept locally for up to 90 days per installation, including the latest correction and revision count. This archive is separate from billing data.
+
+The card editor has separate switches for market signals and results. YAML options are `show_market` and `show_results` (both default to true). Refresh the browser after updating.
+
+### Local meters
+
+Use **Reconfigure** to select P1 import/export, battery charge/discharge and PV cumulative counters (Wh or kWh), SOC (%) and power (W or kW). The two sign switches normalize positive grid power to import and positive battery power to discharge. Leave unused sources empty. An optional coverage sensor reports the fraction of selected sensors with compatible readings reported within ten minutes. Its attributes contain normalized snapshots. This is not interval coverage. Do not use the instantaneous readings as energy totals.
+
+### Local day preview
+
+The admin action `balans_energie.preview_day` takes one explicit scenario. No account, external request or database write is required for the calculation. The action returns a subtotal only for the consecutive prefix of valid intervals. An incomplete result must not be interpreted as a full day. This example intentionally covers one quarter.
+
+```yaml
+action: balans_energie.preview_day
+data:
+  scenario:
+    date: "2026-12-19"
+    opening_kwh: 0
+    opening_eur: 0
+    eta_in: 0.95
+    eta_out: 0.94
+    intervals:
+      - start: "2026-12-18T23:00:00Z"
+        grid_in: 1.5
+        grid_out: 0
+        solar: 0
+        load: 0.5
+        charge: 1
+        discharge: 0
+        buy: 0.14
+        sell: 0.08
+```
+
+All example values are fictional. Use explicit opening DC stock and cost, measured efficiencies, AC energy in kWh and applicable buy/sell prices in EUR/kWh. Start at Amsterdam midnight, using timestamps with offset, in quarter-hour order. Provide 92, 96 or 100 quarters as applicable. A missing interval, energy imbalance or reversal within a quarter stops the calculation. PV serves load before charging. PV charging incurs foregone export income. Charging expenses remain in stock until discharge at weighted average cost. Losses are energy quantities and are not deducted again. No fixed charges, depreciation or unverified bonuses are included.
+
+There is no automatic conversion from the selected meters to a validated inventory, no Mijnbatterij sender and no historical publication. Existing integrations and writers remain independent.
