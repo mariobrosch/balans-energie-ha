@@ -111,6 +111,12 @@ def archive(previous, snapshot, now):
             "plans": row.get("plans"),
             "prices": {k: str(row[k]) for k in RAW if k in row},
         }
+        # Discovery can outlast the price window. Preserve same-quarter quotes.
+        if old:
+            prior = old["evidence"]
+            evidence["prices"] = {**prior["prices"], **evidence["prices"]}
+            if evidence["plans"] is None:
+                evidence["plans"] = prior["plans"]
         if old and old["evidence"] == evidence:
             continue
         result[key] = {"as_of": generated, "evidence": evidence,

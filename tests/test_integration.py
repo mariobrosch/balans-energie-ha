@@ -19,6 +19,36 @@ if HAS_HA:
 
 @unittest.skipUnless(HAS_HA, "Use .venv/bin/python for HA runtime tests")
 class IntegrationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_direct_retry(self):
+        from custom_components.balans_energie.coordinator import BatteryCoordinator
+        from custom_components.balans_energie.history import day_bounds
+        start, end = day_bounds("2026-12-21")
+        data = {"anchor": start, "rows": {str(start): {}}}
+        obj = MagicMock()
+        obj.cache, obj._pause, obj.results.latest_prices = {}, {}, None
+        obj._fetch = AsyncMock(side_effect=[ValueError(), {str(start): [0, -0.02]},
+                                           {str(start+900): [0.1, 0.2]}])
+        for delay in (0, 180, 900, 1800):
+            await BatteryCoordinator._sync(obj, data, start + 3600 + delay)
+        self.assertEqual(obj._fetch.await_count, 3)
+        self.assertEqual(len(obj.cache["2026-12-21"]["TenneT"]), 2)
+
+    async def test_balans_without_month_summary(self):
+        from custom_components.balans_energie.coordinator import BatteryCoordinator
+        from custom_components.balans_energie.history import day_bounds
+        start, end = day_bounds("2026-12-21")
+        data = {"anchor": start, "rows": {str(start): {}}}
+        obj = MagicMock()
+        obj.cache = {day: {"TenneT_due": end+5000} for day in ("2026-12-21","2026-12-22")}
+        obj._pause, obj.results.latest_prices = {}, None
+        obj.results._retry_at = obj.market._retry_at = 0
+        obj.hass.loop.time.return_value = 10
+        obj._fetch = AsyncMock(side_effect=[PriceError("http_error"), {str(start): [0.2, None]}])
+        for delay in (0, 900, 1800):
+            await BatteryCoordinator._sync(obj, data, end + delay)
+        self.assertEqual(obj._fetch.await_count, 2)
+        self.assertIn(str(start), obj.cache["2026-12-21"]["Balans"])
+
     async def asyncSetUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.hass = HomeAssistant(self.temp.name)

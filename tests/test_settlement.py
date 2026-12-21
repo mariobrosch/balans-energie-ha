@@ -28,6 +28,15 @@ class SettlementTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 parse(self.report(label, count-1), label)
 
+    def test_partial(self):
+        label = "2026-12-21"
+        html = self.report(label, 3)
+        rows = html.split("<tr>")
+        partial = rows[0] + "<tr>" + rows[3]
+        self.assertEqual(parse(partial, label, True).keys(), {max(parse(html, label, True))})
+        with self.assertRaises(ValueError):
+            parse(partial + "<tr>" + rows[3], label, True)
+
     def test_only_imbalance(self):
         label = "2026-12-19"
         prices = parse(self.report(label,96), label)

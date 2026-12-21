@@ -342,7 +342,7 @@ class BatteryCoordinator(DataUpdateCoordinator):
             if response.status != 200:
                 raise ValueError("No public table")
             html = await response.text()
-        return _table(await self.hass.async_add_executor_job(settlement.parse, html, label))
+        return _table(await self.hass.async_add_executor_job(settlement.parse, html, label, True))
 
     async def _sync(self, data, now):
         from .results import NL
@@ -363,15 +363,15 @@ class BatteryCoordinator(DataUpdateCoordinator):
             for name, table in (("Balans",provider), ("TenneT",public)):
                 if day.get(name+"_checked",0) < checked:
                     day.update({name:table, name+"_checked":checked, name+"_due":checked+7200})
-        completed = set((self.results.data or {}).get("provider_month",{}).get("completed_dates",[]))
+        from .history import day_bounds
         requests = 0
-        for age in range(1, (today-start).days+1):
+        for age in range(0, (today-start).days+1):
             date = today-timedelta(days=age)
             label = date.isoformat()
             day = self.cache.setdefault(label, {})
             for source in ("TenneT", "Balans"):
                 if source == "Balans":
-                    if date < anchor or (age <= 2 and label not in completed):
+                    if date < anchor or age == 0:
                         continue
                     if self.hass.loop.time() < max(self.results._retry_at, self.market._retry_at):
                         continue
@@ -382,7 +382,9 @@ class BatteryCoordinator(DataUpdateCoordinator):
                 if requests:
                     await asyncio.sleep(1.5)
                 requests += 1
-                day[source+"_due"] = now+3600
+                # Poll unpublished days without waiting for the two-hour month summary.
+                retry = 900 if source == "TenneT" else 1800
+                day[source+"_due"] = now + (retry if age <= 3 else 3600)
                 try:
                     table = await self._fetch(source,label)
                 except PriceError as exc:
@@ -393,12 +395,18 @@ class BatteryCoordinator(DataUpdateCoordinator):
                             self.results._retry_at = self.hass.loop.time()+delay
                     elif exc.reason == "invalid_auth":
                         self._pause[source] = now+3600
-                    else:
+                    elif age > 3:
                         day[source+"_due"] = now+21600
                 except (ClientError, OSError, TimeoutError, ValueError, TypeError, KeyError,
                         AttributeError, ArithmeticError):
                     _LOGGER.debug("Direct %s quarter prices not available for %s", source, label)
                 else:
+                    if source == "TenneT":
+                        table = {k:v for k,v in table.items() if int(k)+900 <= now}
+                        day.setdefault(source, {}).update(table)
+                        start_ts, end_ts = day_bounds(label)
+                        if len(table) < (end_ts-start_ts)//900:
+                            continue
                     day.update({source:table, source+"_checked":now,
                                 source+"_due":now+(21600 if age <= 7 else 604800)})
         if requests or latest:

@@ -148,7 +148,7 @@ The private input contains consecutive completed days, ordered cumulative batter
 
 Run from a disposable copy containing the code and prepared input with the Home Assistant test dependencies. `PYTHONPATH=. python3 tools/rehearse.py` registers the service locally, denies socket connections, checks cash and inventory conservation and recalculates with an opening price one cent higher. The validation script expects an additional day of observations after the price period. Use an isolated container without networking for the rehearsal. Run `python3 -m unittest discover -s tests -p test_offline.py` for synthetic checks. All data files must stay outside the repository.
 
-## Continuous local battery estimates (0.12.0b8)
+## Continuous local battery estimates (0.12.0b9)
 
 This optional HA Test setup adds a battery result sensor only when a matching private meter feed is present at startup. The sensor is separate from the provider comparison and Energy statistics. Enable or hide it with the card's `show_battery` option. Results through the latest closed quarter include trading, savings, remaining cost, modelled DC energy, measured SOC, estimated conversion efficiency, provisional price count and up to seven daily totals.
 

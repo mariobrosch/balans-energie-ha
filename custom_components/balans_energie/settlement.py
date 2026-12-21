@@ -48,7 +48,7 @@ class _Report(HTMLParser):
             self.rows.append(self.row)
 
 
-def parse(html, label):
+def parse(html, label, partial=False):
     report = _Report()
     report.feed(html)
     report.close()
@@ -58,14 +58,20 @@ def parse(html, label):
     end = (midnight + timedelta(days=1)).astimezone(timezone.utc)
     if (report.dates != {day.strftime("%d-%m-%Y")}
             or any("EUR/MWh" not in report.headings.get(key, "") for key in COLUMNS)
-            or len(report.rows) != (end-start).total_seconds() // 900):
+            or not report.rows or (not partial and len(report.rows) != (end-start).total_seconds() // 900)):
         raise ValueError("Incomplete or unexpected settlement table")
     prices = {}
     for index, row in enumerate(report.rows):
+        if partial:
+            index = int(row["PTU"]) - 1
         stamp = start + timedelta(minutes=index * 15)
+        if not start <= stamp < end or stamp in prices:
+            raise ValueError("Invalid settlement quarter")
         if (row["PTU"] != str(index + 1)
                 or not row["PERIODE"].startswith(stamp.astimezone(NL).strftime("%H:%M-"))):
             raise ValueError("Unexpected settlement interval")
+        if partial and any(not row.get(k) for k in COLUMNS):
+            continue
         if not all(re.fullmatch(r"-?[0-9]+(?:[.][0-9]+)?", row[key]) for key in COLUMNS):
             raise ValueError("Missing or invalid settlement amount")
         prices[stamp] = tuple(Decimal(row[k])/1000 for k in COLUMNS)
