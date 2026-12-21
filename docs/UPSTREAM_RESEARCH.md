@@ -28,3 +28,16 @@ BE Mijnbatterij 1.4.2 verzenden aan, proef uit, salderen en aFRR aan. Lokale sen
 | [TenneT Settlement prices](https://developer.tennet.eu/specs/) | Markt per verrekeninterval. API-toegang en revisies te controleren | Geen vervanging voor contract of aFRR |
 
 Historische current-prices met start/end in ms voor 20 december gaf HTTP 400. Geen conclusie over oorzaak van ontbrekende dag. Onderzoek /customer/current-history/api/ en /customer/{installatie}/results-v2-api/ apart. Geen factuur of tariefblad beschikbaar. De opgegeven −9,91 en +10,72 gebruiken verschillende componenten. Vergelijk pas na gelijkzetten van periode, voorraad, referentie en dekking. Dashboardvergelijking en drie volledige dagen nog open.
+
+## Vervolgcontrole en migratie
+
+De results-v2-api met interval day en include_vat en include_delivery_cost beide op 1 reproduceerde de opgegeven dashboardweergave. Drie dagtotalen sluiten na afronding aan bij energie maal gemiddelde prijs. Voor de ontbrekende dag antwoordde deze API met period_not_available. Dit zegt niets over volledigheid van afzonderlijke batterijmetingen. De aparte installatiecontrole gebruikt uitsluitend directe links in /customer/ en slaat /customer/account/ over. Bij meerdere kandidaten handmatig selecteren.
+
+Bij een live kwartierwissel liep afrrDiscovery voor op prices. Aanwezigheid van een prijsregel is daarom geen eis voor marktsignalen. De huidige implementatie gebruikt de momentopname opnieuw bij iedere poll. Eerdere prijsversies worden niet gearchiveerd. Een operationele TenneT-reconciliatie en bevestiging van positieve activaties ontbreken.
+
+1. Test nieuwe versie in de afgescheiden testomgeving. Leg vooraf huidige versies en configuratie vast. Controleer login, herauthenticatie, kaart, ID-behoud en statistieken.
+2. Vergelijk minimaal drie volledige dagen met P1, PV, batterijmeters en de provider. Controleer tijdzones, verlies, voorraad en beide aFRR-richtingen. Controleer echte contractcomponenten voordat kosten als vastgesteld worden gebruikt.
+3. Valideer de exacte branch met hassfest en HACS. Controleer PR 16651. Geen push, tag of release zonder akkoord.
+4. Maak vlak voor migratie een herstelbare HA-back-up inclusief config entries, dashboards, registry en Recorder. Bewaar de huidige integratiemap en controleer herstelbaarheid.
+5. Upgrade alleen na akkoord. Controleer na herstart bestaande Energy-verwijzingen, geen tweede schrijver en geen sturing. Eventuele nieuwe synchronisatie eerst offline en pas na aparte overdracht inschakelen.
+6. Bij fouten terug naar de opgeslagen integratiemap 0.11.0 voor productie of 0.9.2 voor Test. Herstart, vernieuw de browsercache en verifieer dezelfde entiteiten en statistieken. Herstel alleen gewijzigde instellingen uit de back-up. Laat Recorder en reeds gepubliceerde dagen intact.

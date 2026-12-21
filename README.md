@@ -2,7 +2,7 @@
 
 ![Balans Energie](custom_components/balans_energie/brand/icon.png)
 
-See the current imbalance value for electricity imports, the last value reported by Balans and a rolling 24-hour chart. The integration includes 22 entities and a dashboard card with Dutch labels. It works without Modbus.
+See the current imbalance value for electricity imports, the last value reported by Balans and a rolling 24-hour chart. The integration includes 26 entities and a dashboard card with Dutch labels. It works without Modbus.
 
 <img src="docs/dashboard.png" width="460" alt="Example showing Balans values and orange Tenergy estimates and a purple EPEX line on a quarter-hour chart">
 
@@ -84,3 +84,17 @@ Install `requirements-dev.txt` in a separate virtual environment and run `python
 ## License
 
 The code and project icon are available under the [MIT license](LICENSE).
+
+## Experimental market signals
+
+The four additional sensors leave the 0.11.0 Energy estimates unchanged. Those legacy estimates can still fall back to spot prices without a confirmed plan.
+
+* **Observed market signals** lists positive directions. Check the four attributes for import and export under aFRR and dynamic plans. Null means missing evidence. Complete empty discovery means no activation observed through the indicated time. A plan is not a measured flow.
+* **Export imbalance raw value** and the raw attributes preserve dashboard numbers without assuming a billing unit.
+* **Indicative market import** and **Indicative market export** use current Tenergy minutes. Simulated aFRR cases reverse the normal take/feed selection. Actual activations still require field verification. Combined plans and dynamic export have no estimate. Only a confirmed dynamic import plan missing a provider value permits an EPEX estimate. A reported dynamic price remains raw pending unit verification.
+
+Evidence expires after three minutes at selection time. The first three minutes of Tenergy data in each quarter are excluded for possible lag. Five-minute polling can produce gaps. No settlement or tariff adjustment is implied. During dashboard outages after setup, public EPEX and indicative Tenergy export can still update.
+
+If login returns no installation ID, the summary checks the customer index for a single dashboard link. With multiple installations, select the ID explicitly through reconfiguration.
+
+Run `python -m unittest discover -s tests` with requirements-dev.txt installed. Open tests/card.html via a local HTTP server to run the browser checks.
