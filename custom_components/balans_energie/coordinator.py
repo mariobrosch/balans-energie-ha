@@ -252,6 +252,7 @@ class ResultsCoordinator(DataUpdateCoordinator):
         self._retry_at = 0.0
         self._next_public = 0.0
         self.latest_prices = None
+        self.closed_days = {}
 
     async def _compare_settlement(self, period):
         from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -298,6 +299,10 @@ class ResultsCoordinator(DataUpdateCoordinator):
                     values["provider_day"].update(await self._compare_settlement(period))
                 else:
                     values.update(provider_results(payload, interval, period, today))
+                    if interval == "month":
+                        from .results import metrics
+                        self.closed_days = {r["date"]:metrics(r) for r in payload["series"]
+                                            if r.get("status") == "complete"}
                     if interval == "month" and "provider_day" in values:
                         periods.append(("day", values["provider_day"]["period"]))
             except PriceError as error:
@@ -444,7 +449,8 @@ class BatteryCoordinator(DataUpdateCoordinator):
             totals = self.totals.copy()
             jobs = {} if self.sharing.mode in ("offline", "sync") else None
             result = await self.hass.async_add_executor_job(
-                priced_result, data, now, self.cache, self.market._history or {}, jobs, totals)
+                priced_result, data, now, self.cache, self.market._history or {}, jobs, totals,
+                self.config_entry.options.get("contract_start"), self.results.closed_days)
             if totals != self.totals:
                 self.totals = totals
                 self.totals_store.async_delay_save(lambda: self.totals, 5)

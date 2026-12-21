@@ -146,6 +146,18 @@
       },
       "battery_result": {
         "name": "Estimated battery result"
+      },
+      "battery_total_result": {
+        "name": "Battery result since contract start (indicative)"
+      },
+      "battery_total_spent": {
+        "name": "Charge costs including forgone export since contract start (indicative)"
+      },
+      "battery_total_trading": {
+        "name": "Trading result since contract start (indicative)"
+      },
+      "battery_total_savings": {
+        "name": "Self-consumption savings since contract start (indicative)"
       }
     },
     "binary_sensor": {
@@ -200,14 +212,16 @@
   "options": {
     "step": {
       "init": {
-        "title": "Mijnbatterij",
-        "description": "off = disabled · offline = local preview without network · sync = share with Mijnbatterij. Only sync shares result, savings, SOC and quarter-hour battery and grid energy. Results may be public. Stop other writers first. Leave the key blank to retain it in sync. Other modes clear it. A configured meter feed is required.",
+        "title": "Balans Energie · Mijnbatterij",
+        "description": "API key stored: {key_status} (✓ = yes, — = no). Leave blank to retain. Only sync shares data. Stop other writers first. Earnings, savings, SOC and quarter energy may be public. Offline is local only. Contract start sets the reporting start.",
         "data": {
           "mb_mode": "Mode",
           "api_key": "API key",
           "automatic": "Automatically send live and closed days",
           "corrections": "Correct own daily results when prices improve",
-          "confirm": "I consent to sharing and have stopped other writers"
+          "confirm": "I consent to sharing and have stopped other writers",
+          "contract_start": "Contract start",
+          "remove_key": "Delete saved key"
         }
       }
     },
@@ -215,7 +229,8 @@
       "consent": "Confirm sharing.",
       "key_required": "Enter an API key.",
       "other_writer": "BE Mijnbatterij is already configured.",
-      "no_installation": "Select an installation first."
+      "no_installation": "Select an installation first.",
+      "invalid_date": "Choose today or an earlier date."
     }
   }
 }

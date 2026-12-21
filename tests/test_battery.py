@@ -117,3 +117,20 @@ class BatteryTests(unittest.TestCase):
         self.assertEqual(result["year"]["result"], -1)
         self.assertEqual(result["day"]["counts"], {"provisional":1})
         self.assertFalse(archive)
+
+    def test_contract_start(self):
+        from custom_components.balans_energie.battery import priced_result
+        data = feed()
+        cache = {}
+        for stamp in data["rows"]:
+            label = datetime.fromtimestamp(int(stamp), NL).date().isoformat()
+            cache.setdefault(label, {"Balans":{}})["Balans"][stamp] = [.1,.2]
+        r = priced_result(data,data["generated"],cache,{},contract="2026-12-18",
+                          provider={"2026-12-18":{"total_buy_eur":1,"total_sell_eur":2}})
+        self.assertEqual(r["periods"]["year"]["expected"],3)
+        self.assertEqual(r["periods"]["year"]["days"],3)
+        self.assertEqual(len(r["trend"]),3)
+        self.assertAlmostEqual(r["contract_totals"]["result"],r["trend"][-1][2],4)
+        check, = r["checks"]
+        self.assertEqual(check["provider_net"],-1)
+        self.assertAlmostEqual(check["spent"]-check["released"],check["stock_change"])

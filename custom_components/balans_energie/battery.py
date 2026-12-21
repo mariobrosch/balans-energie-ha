@@ -107,11 +107,18 @@ def calculate(data, now, status=None, outbox=None, days=None):
         savings = trading = spent = released = ZERO
         estimated = 0
         reference = False
+        grid_cost = ZERO
+        grid_known = True
+        opening_cost = stock.cost
         intervals = []
         for stamp,q in zip(range(t,stop,900),block,strict=True):
             if q["covered"] < 810 or not q.get("price"):
                 raise ValueError("Missing interval")
             buy, sell, source = tariffs(data["terms"], stamp, q["price"])
+            if (q["grid_in"] and buy is None) or (q["grid_out"] and sell is None):
+                grid_known = False
+            else:
+                grid_cost += _amount(q["grid_in"])*(buy or ZERO) - _amount(q["grid_out"])*(sell or ZERO)
             estimated += int(source != "history")
             reference |= source == "reference"
             for side, energy, share in q["runs"]:
@@ -150,7 +157,10 @@ def calculate(data, now, status=None, outbox=None, days=None):
                    stock=float(stock.energy), complete=stop==midnight)
         daily.append(day)
         if days is not None:
-            days[label] = {k:day[k] for k in ("result","trading","savings","reference","complete")}
+            days[label] = {k:day[k] for k in ("result","trading","savings","reference","complete","spent","released")}
+            days[label].update(grid_cost=float(grid_cost) if grid_known else None,
+                               stock_change=float(stock.cost-opening_cost),
+                               charged=sums["dc_in"], discharged=sums["dc_out"])
         if outbox is not None:
             messages = drafts(label, dict(day, intervals=intervals), partial=stop != midnight)
             path = "/api/live" if stop != midnight else "/api/results/daily"
@@ -180,16 +190,18 @@ def read_feed(path):
     return data
 
 
-def priced_result(data, now, cache, history, outbox=None, archive=None):
+def priced_result(data, now, cache, history, outbox=None, archive=None, contract=None, provider=None):
     from .direct import attach_prices
     status = attach_prices(data, cache, history)
     days = {}
     result = calculate(data, now, status, outbox, days)
-    result["periods"] = periods(days, data["rows"], status["meter_end"], archive)
+    start = contract or datetime.fromtimestamp(data["anchor"], NL).date().isoformat()
+    result["contract_start"] = start
+    result["periods"] = periods(days, data["rows"], status["meter_end"], archive, start, result, provider)
     return result
 
 
-def periods(days, rows, end, archive=None):
+def periods(days, rows, end, archive=None, contract=None, report=None, provider=None):
     """Sum current Amsterdam calendar periods, retaining closed days beyond the feed."""
     from collections import Counter
     from datetime import date
@@ -198,20 +210,39 @@ def periods(days, rows, end, archive=None):
     year = today.isoformat()[:4]
     first = min(days)
     # Rebuild the entire mutable window including any newly unpriced days.
-    retained = {k:v for k,v in (archive or {}).items() if k.startswith(year) and k < first}
+    retained = {k:v for k,v in (archive or {}).items() if k < first and (contract or k.startswith(year))}
     for key, row in rows.items():
         label = datetime.fromtimestamp(int(key), NL).date().isoformat()
-        if label < first or not label.startswith(year):
+        if label < first or (not contract and not label.startswith(year)):
             continue
         record = days.setdefault(label, {})
         record.setdefault("counts", Counter())[row["quality"]] += 1
-    current = {**retained, **{k:v for k,v in days.items() if k.startswith(year)}}
+    current = {**retained, **{k:v for k,v in days.items() if contract or k.startswith(year)}}
     if archive is not None:
         archive.clear()
         archive.update({k:v for k,v in current.items() if v.get("complete")})
+    if contract:
+        current = {k:v for k,v in current.items() if k >= contract}
+    if report is not None:
+        valid_days = {k:v for k,v in sorted(current.items()) if "result" in v}
+        report["contract_totals"] = {
+            field:sum(v[field] for v in valid_days.values()) if valid_days and
+            all(field in v for v in valid_days.values()) else None
+            for field in ("result","trading","savings","spent")}
+        report["trend"] = []
+        cumulative = 0
+        for label, v in valid_days.items():
+            cumulative += v["result"]
+            counts = v["counts"]
+            report["trend"].append([label, round(v["result"],5), round(cumulative,5),
+                                    bool(counts.get("provisional") or v["reference"])])
+        report["trend"] = report["trend"][-31:]
+        report["checks"] = compare_days(valid_days, provider or {})
     result = {}
     for key, start in (("day", today), ("month", today.replace(day=1)),
                        ("year", today.replace(day=1, month=1))):
+        if contract:
+            start = max(start, date.fromisoformat(contract))
         labels = sorted(k for k in current if start.isoformat() <= k <= today.isoformat())
         counts = Counter()
         for label in labels:
@@ -221,6 +252,28 @@ def periods(days, rows, end, archive=None):
                 for field in ("result","trading","savings")}
         result[key] = dict(**sums, counts=dict(counts), date=today.isoformat(),
                            first=min(valid, default=None), last=max(valid, default=None),
-                           days=len(valid), expected=(today-start).days+1,
+                           days=len(valid), expected=max(0,(today-start).days+1),
                            reference=any(current[k]["reference"] for k in valid))
     return result
+
+
+def compare_days(days, provider):
+    """Compare matching dates only. Whole-house savings have a different baseline."""
+    checks = []
+    for label in sorted(days.keys() & provider.keys())[-7:]:
+        day, row = days[label], provider[label]
+        if not day.get("complete") or "spent" not in day:
+            continue
+        def value(key):
+            return float(row[key]) if row.get(key) is not None else None
+        buy, sell = value("total_buy_eur"), value("total_sell_eur")
+        net = buy-sell if buy is not None and sell is not None else None
+        checks.append(dict(date=label, result=day["result"], trading=day["trading"],
+                           savings=day["savings"], charged=day["charged"], discharged=day["discharged"],
+                           provider_charged=value("battery_charged_kwh"),
+                           provider_discharged=value("battery_discharged_kwh"),
+                           spent=day["spent"], released=day["released"], stock_change=day["stock_change"],
+                           grid_cost=day["grid_cost"], provider_net=net,
+                           provider_fixed=value("savings_vs_fixed_eur"),
+                           provider_trade_buy=value("trade_buy_eur"), provider_trade_sell=value("trade_sell_eur")))
+    return checks

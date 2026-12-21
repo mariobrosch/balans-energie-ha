@@ -104,3 +104,20 @@ class SharingTests(IsolatedAsyncioTestCase):
             self.assertEqual((await obj.run())["status"],"waiting")
             session.return_value.request.assert_called_once()
             self.assertFalse(session.return_value.request.call_args.kwargs["allow_redirects"])
+
+    async def test_offline_key_retention(self):
+        from unittest.mock import PropertyMock
+        self.entry.options = {}
+        with patch.object(SharingOptions, "config_entry", new_callable=PropertyMock, return_value=self.entry):
+            flow = SharingOptions()
+            flow.hass = self.hass
+            data = dict(mb_mode="offline", contract_start="2026-12-17", automatic=False,
+                        corrections=False, confirm=False)
+            saved = (await flow.async_step_init(dict(data, api_key="dummy")))["data"]
+            self.entry.options = saved
+            form = await flow.async_step_init()
+            self.assertEqual(form["description_placeholders"]["key_status"], "✓")
+            self.assertNotIn("api_key", form["data_schema"]({}))
+            self.assertEqual((await flow.async_step_init(data))["data"]["api_key"], "dummy")
+            cleared = await flow.async_step_init(dict(data, remove_key=True))
+            self.assertNotIn("api_key", cleared["data"])

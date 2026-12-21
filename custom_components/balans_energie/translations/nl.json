@@ -146,6 +146,18 @@
       },
       "battery_result": {
         "name": "Batterijresultaat indicatief"
+      },
+      "battery_total_result": {
+        "name": "Batterijresultaat sinds contractstart (indicatief)"
+      },
+      "battery_total_spent": {
+        "name": "Laadkosten incl. gemiste teruglevering sinds contractstart (indicatief)"
+      },
+      "battery_total_trading": {
+        "name": "Handelsresultaat sinds contractstart (indicatief)"
+      },
+      "battery_total_savings": {
+        "name": "Besparing eigen verbruik sinds contractstart (indicatief)"
       }
     },
     "binary_sensor": {
@@ -200,14 +212,16 @@
   "options": {
     "step": {
       "init": {
-        "title": "Mijnbatterij",
-        "description": "off = uit · offline = lokale proef zonder netwerk · sync = delen met Mijnbatterij. Alleen sync deelt resultaat, besparing, laadstatus, batterij- en netenergie per kwartier. Resultaten kunnen publiek zichtbaar zijn. Stop andere verzenders eerst. Laat de sleutel leeg om hem bij sync te behouden. Uit of proef wist de sleutel. Een ingestelde meetfeed is vereist.",
+        "title": "Balans Energie · Mijnbatterij",
+        "description": "API-sleutel opgeslagen: {key_status} (✓ = ja, — = nee). Laat leeg om de sleutel te behouden. Alleen sync deelt gegevens. Stop andere verzenders eerst. Resultaat, besparing, laadstatus en kwartierenergie kunnen openbaar worden. Offline is een lokale proef. Contractstart bepaalt het begin van de rapportage.",
         "data": {
           "mb_mode": "Stand",
           "api_key": "API-sleutel",
           "automatic": "Live en afgesloten dagen automatisch sturen",
           "corrections": "Eigen dagresultaten bij betere prijzen corrigeren",
-          "confirm": "Ik geef toestemming om gegevens te delen en heb andere verzenders gestopt"
+          "confirm": "Ik geef toestemming om gegevens te delen en heb andere verzenders gestopt",
+          "contract_start": "Contractstart",
+          "remove_key": "Opgeslagen sleutel wissen"
         }
       }
     },
@@ -215,7 +229,8 @@
       "consent": "Bevestig het delen.",
       "key_required": "Vul een API-sleutel in.",
       "other_writer": "Er is al een BE Mijnbatterij-integratie.",
-      "no_installation": "Kies eerst een installatie."
+      "no_installation": "Kies eerst een installatie.",
+      "invalid_date": "Kies een datum tot en met vandaag."
     }
   }
 }

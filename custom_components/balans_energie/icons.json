@@ -90,6 +90,18 @@
       },
       "battery_result": {
         "default": "mdi:battery-clock-outline"
+      },
+      "battery_total_spent": {
+        "default": "mdi:currency-eur"
+      },
+      "battery_total_result": {
+        "default": "mdi:currency-eur"
+      },
+      "battery_total_savings": {
+        "default": "mdi:currency-eur"
+      },
+      "battery_total_trading": {
+        "default": "mdi:currency-eur"
       }
     },
     "binary_sensor": {

@@ -1,5 +1,7 @@
 """Configure the dashboard through the UI."""
 import re
+from datetime import date
+from homeassistant.helpers.selector import DateSelector
 
 from aiohttp import ClientError
 import voluptuous as vol
@@ -135,6 +137,19 @@ class SharingOptions(config_entries.OptionsFlowWithReload):
             data = dict(user_input)
             key = data.pop("api_key", "").strip() or old.get("api_key", "")
             consent = data.pop("confirm", False)
+            if data.pop("remove_key", False):
+                key = ""
+            if key:
+                if not re.fullmatch(r"[!-~]{1,2048}", key):
+                    errors["api_key"] = "key_required"
+                else:
+                    data["api_key"] = key
+            if data.get("contract_start"):
+                try:
+                    if date.fromisoformat(data["contract_start"]) > dt_util.utcnow().astimezone(NL).date():
+                        errors["contract_start"] = "invalid_date"
+                except ValueError:
+                    errors["contract_start"] = "invalid_date"
             if data["mb_mode"] == "sync":
                 if not consent:
                     errors["confirm"] = "consent"
@@ -152,7 +167,12 @@ class SharingOptions(config_entries.OptionsFlowWithReload):
                                     data["mb_installation"] else today)
             if not errors:
                 return self.async_create_entry(title="", data=data)
-        return self.async_show_form(step_id="init", errors=errors, data_schema=vol.Schema({
+        return self.async_show_form(step_id="init", errors=errors,
+            description_placeholders={"key_status": "✓" if old.get("api_key") else "—"},
+            data_schema=vol.Schema({
+            vol.Optional("contract_start", description={"suggested_value":old["contract_start"]}
+                         if old.get("contract_start") else {}): DateSelector(),
+            vol.Optional("remove_key", default=False): bool,
             vol.Required("mb_mode", default=old.get("mb_mode", "off")):
                 vol.In(["off", "offline", "sync"]),
             vol.Optional("api_key"): TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD)),

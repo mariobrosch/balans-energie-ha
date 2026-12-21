@@ -1,6 +1,6 @@
 /** Balans Energie – standalone Home Assistant card. */
 const tag = "balans-energie-card";
-const defaults = { mode: "standard", show_summary: true, show_market: true, show_results: true, show_battery: true, show_periods: true, show_quality: true };
+const defaults = { mode: "standard", show_summary: true, show_market: true, show_results: true, show_battery: true, show_periods: true, show_quality: true, show_earnings: true, show_audit: true };
 const quarter = 900000;
 const clock = new Intl.DateTimeFormat("nl-NL", {
   timeZone: "Europe/Amsterdam", hour: "2-digit", minute: "2-digit",
@@ -148,6 +148,48 @@ function periodView(periods, key, config, money, en) {
   </div>`;
 }
 
+function earningsView(a, money, label, en) {
+  const rows = Array.isArray(a.trend) ? a.trend.slice(-31).filter(r=>Array.isArray(r) &&
+    /^\d{4}-\d{2}-\d{2}$/.test(r[0]) && numeric(r[1])!==null && numeric(r[2])!==null) : [];
+  if (!rows.length) return "";
+  const t = (nl,english)=>en?english:nl;
+  const graph = (field,name) => {
+    const values = rows.map(r=>+r[field]);
+    const lo = Math.min(0,...values), hi = Math.max(0,...values);
+    const y = v => 8+72*(hi-v)/(hi-lo || 1);
+    const width = 300/rows.length;
+    const x = i => (i+.5)*width;
+    const base = y(0);
+    return `<div class="detail">${name}<b>${money(values.at(-1))}</b></div>
+      <svg viewBox="0 0 300 94" role="img" aria-label="${name}">
+      <path d="M0 ${base}H300" stroke="currentColor" opacity=".35"/>
+      ${rows.map(([date,,,pending],i)=>{
+        const value = values[i], top = y(value), color = pending?"var(--market)":"var(--accent)";
+        const w = Math.min(width*.64,32);
+        const line = i && Date.parse(date)-Date.parse(rows[i-1][0])===86400000 ?
+          `<line x1="${x(i-1)}" y1="${y(values[i-1])}" x2="${x(i)}" y2="${top}" stroke="${color}" stroke-width="2"/>`:"";
+        return `<g fill="${color}"><title>${label(date)} · ${money(value)}</title>${field===1?
+          `<rect x="${x(i)-w/2}" y="${Math.min(base,top)}" width="${w}" height="${Math.max(1,Math.abs(top-base))}" rx="2"/>`:
+          line+`<circle cx="${x(i)}" cy="${top}" r="3.3"/>`}</g>`;
+      }).join("")}</svg>
+      <small class="scale"><span>${label(rows[0][0])}</span><span>${label(rows.at(-1)[0])}</span></small>`;
+  };
+  return `<div class="earnings">${graph(1,t("Per dag","Daily"))}${graph(2,t("Sinds contractstart","Since contract start"))}
+    <small><i></i>${t("Vastgestelde prijzen","Settled prices")} · <i></i>${t("Voorlopige prijzen","Provisional prices")}</small></div>`;
+}
+
+function auditView(a,money,label) {
+  if (!Array.isArray(a.checks) || !a.checks.length) return "";
+  return `<details class="audit"><summary>Controle met Balans · ${a.checks.length} dagen</summary>
+    <small>Netkosten = afname min teruglevering. Balans vergelijkt het hele contract met vast. De lokale winst betreft alleen de batterij.</small>
+    ${a.checks.slice(-7).reverse().map(v=>`<div class="auditday"><b>${label(v.date)}</b>
+    <div>Netkosten lokaal / Balans <b>${money(v.grid_cost)} / ${money(v.provider_net)}</b></div>
+    <div>Laadkosten / vrijgevallen kosten <b>${money(v.spent)} / ${money(v.released)}</b></div>
+    <div>Handel / besparing <b>${money(v.trading)} / ${money(v.savings)}</b></div>
+    <div>Batterijresultaat <b>${money(v.result)}</b></div>
+    <div>Balans t.o.v. vast <b>${money(v.provider_fixed)}</b></div></div>`).join("")}</details>`;
+}
+
 function batteryView(data, config, range, en) {
   const item = data.get("battery_result");
   if (!item) return "";
@@ -171,7 +213,10 @@ function batteryView(data, config, range, en) {
     ${waiting ? `<small>Actueel resultaat onbekend · voor ${number(a.missing_quarters,0)} kwartieren ontbreken prijzen</small>` : ""}
     <div class="detail"><span>${waiting ? "Laatst berekend · " : ""}${label(a.date)}${a.complete ? "" : " tot "+clock.format(stamp)}</span>
       <strong>${money(last)}</strong></div>
+    ${a.contract_start ? `<small>Contractstart · ${label(a.contract_start)} ${/^\d{4}-/.test(a.contract_start)?a.contract_start.slice(0,4):""}</small>` : ""}
     ${periodView(a.periods,range,config,money,en)}
+    ${config.show_earnings ? earningsView(a,money,label,en):""}
+    ${config.show_audit ? auditView(a,money,label):""}
     <div class="summary-grid">
       ${a.periods && config.show_periods ? "" : `<div>Handel<b>${money(a.trading)}</b></div>
       <div>Besparing<b>${money(a.savings)}</b></div>`}
@@ -262,7 +307,15 @@ strong{font-size:clamp(18px,7cqw,30px);display:block;line-height:1.55;letter-spa
 .ranges button[aria-pressed=true]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)}
 .ranges b{display:block;font-size:clamp(13px,4cqw,18px);margin-top:4px}
 .breakdown{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px;margin:10px 0;font-size:13px}
-.periods{margin-bottom:16px}
+.periods,.earnings,.audit{margin-bottom:16px}
+.earnings svg{display:block;width:100%;max-height:140px}
+.earnings .scale,.auditday div{display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px}
+.earnings .scale{margin-bottom:10px}
+.earnings i{display:inline-block;background:var(--accent);height:9px;width:9px;border-radius:50%;margin-right:4px}
+.earnings i+i{background:var(--market)}
+.audit{background:var(--soft);border-radius:10px;padding:12px;font-size:13px}
+.audit summary{cursor:pointer;font-weight:600}
+.auditday,.audit small{display:block;margin-top:10px;line-height:1.55}
 .quality{padding:12px;background:var(--soft);border-radius:10px;font-size:13px}
 .segments{display:flex;height:8px;overflow:hidden;border-radius:4px;margin:10px 0}
 .kind{display:flex;align-items:center;gap:8px;margin:5px 0}
@@ -322,7 +375,9 @@ class BalansCard extends HTMLElement {
     const data = this.groups.get(id);
     const root = this.shadowRoot;
     const content = html => {
+      const openAudit = root.querySelector(".audit")?.open;
       root.innerHTML = '<style>' + css + '</style><ha-card>' + html + '</ha-card>';
+      if (openAudit && root.querySelector(".audit")) root.querySelector(".audit").open=true;
       root.querySelectorAll("button[data-range]").forEach(button => {
         button.onclick = () => {
           this.range = button.dataset.range;
@@ -406,6 +461,8 @@ class BalansEditor extends HTMLElement {
     field("show_battery","Batterijresultaat");
     field("show_periods","Dag-, maand- en jaarresultaten");
     field("show_quality","Prijsstatus per periode");
+    field("show_earnings","Dagelijkse en cumulatieve winst");
+    field("show_audit","Controle met Balans");
     field("show_market","Marktsignalen");
     field("show_results","Voordeel t.o.v. vast");
     field("show_summary","Prijzen afgelopen 24 uur");

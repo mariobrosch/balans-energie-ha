@@ -148,7 +148,7 @@ The private input contains consecutive completed days, ordered cumulative batter
 
 Run from a disposable copy containing the code and prepared input with the Home Assistant test dependencies. `PYTHONPATH=. python3 tools/rehearse.py` registers the service locally, denies socket connections, checks cash and inventory conservation and recalculates with an opening price one cent higher. The validation script expects an additional day of observations after the price period. Use an isolated container without networking for the rehearsal. Run `python3 -m unittest discover -s tests -p test_offline.py` for synthetic checks. All data files must stay outside the repository.
 
-## Continuous local battery estimates (0.12.0b13)
+## Continuous local battery estimates (0.12.0b14)
 
 This optional HA Test setup adds a battery result sensor only when a matching private meter feed is present at startup. The sensor is separate from the provider comparison and Energy statistics. Enable or hide it with the card's `show_battery` option. Results through the latest closed quarter include trading, savings, remaining cost, modelled DC energy, measured SOC, estimated conversion efficiency, provisional price count and up to seven daily totals.
 
@@ -164,7 +164,7 @@ Use Configure on the Balans Energie entry. A working battery feed is required.
 Off makes no drafts. Offline validates local drafts without a key or network request to Mijnbatterij.
 Sync requires a separate API key and consent. Stop all other publishers first, including browser scripts and other HA instances.
 Results may be public. Protect your HA configuration and backups, which include credentials.
-Leaving sync clears the configured key. The battery result sensor reports mode, sync_status,
+An empty password field retains the saved key even in local mode. Use Delete saved key to clear it. The battery result sensor reports mode, sync_status,
 last_upload, last_error, coverage and price_sources. Timestamps are local Dutch time.
 
 Automatic sync shares live totals after closed quarters and the previous day, starting with the activation date.
@@ -192,3 +192,15 @@ A published TenneT settlement is shown separately when no provisional price is r
 Live Balans and Tenergy estimates remain provisional. Missing required prices take priority over other
 categories. Quarters with no priced battery flow are separate. The battery result remains indicative,
 distinct from provider savings versus a fixed contract. Existing Energy sensor IDs and statistics are unchanged.
+
+## Contract reporting
+
+Configure the start date in the entry options. The default is the meter feed anchor.
+This changes reporting only. Earlier data can still contribute to opening inventory.
+Changing the reporting date or later price revisions can cause a step in cumulative statistics.
+The show_earnings graphs display up to 31 daily and contract-to-date results.
+show_audit compares local grid costs with up to seven completed days of the current Balans month.
+Provider savings versus fixed and local battery savings use different baselines.
+The four additional signed EUR sensors use monetary device class and total state class.
+Do not add battery savings or charging costs to the grid bill a second time.
+Recorder statistics begin when these sensors are installed. No historic statistics are rewritten.

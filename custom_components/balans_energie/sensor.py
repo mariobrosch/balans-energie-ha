@@ -3,7 +3,7 @@ from decimal import Decimal
 from hashlib import sha256
 from pathlib import Path
 
-from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorEntityDescription
+from homeassistant.components.sensor import SensorStateClass, SensorDeviceClass, SensorEntity, SensorEntityDescription
 from homeassistant.const import EntityCategory, UnitOfTime
 from homeassistant.util import dt as dt_util
 
@@ -99,6 +99,24 @@ async def async_setup_entry(hass, entry, async_add_entities):
                 key="battery_result", translation_key="battery_result",
                 native_unit_of_measurement="EUR", suggested_display_precision=2,
             ))])
+
+
+            async_add_entities(ContractSensor(battery, entry.entry_id, SensorEntityDescription(
+                key="battery_total_"+field, translation_key="battery_total_"+field,
+                native_unit_of_measurement="EUR", suggested_display_precision=2,
+                device_class=SensorDeviceClass.MONETARY, state_class=SensorStateClass.TOTAL,
+            )) for field in ("result", "trading", "savings", "spent"))
+
+
+class ContractSensor(BalansEntity, SensorEntity):
+    """Signed cumulative EUR, including later price revisions."""
+
+    @property
+    def native_value(self):
+        data = self.coordinator.data or {}
+        if data.get("missing_quarters"):
+            return None
+        return data.get("contract_totals", {}).get(self.entity_description.key.removeprefix("battery_total_"))
 
 
 class BatterySensor(BalansEntity, SensorEntity):
