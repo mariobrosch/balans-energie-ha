@@ -1,10 +1,13 @@
 """Dashboard sensors."""
 from decimal import Decimal
+from hashlib import sha256
+from pathlib import Path
+
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorEntityDescription
 from homeassistant.const import EntityCategory, UnitOfTime
 from homeassistant.util import dt as dt_util
 
-from .coordinator import ResultsCoordinator, SummaryCoordinator
+from .coordinator import BatteryCoordinator, ResultsCoordinator, SummaryCoordinator
 from .results import RESULT_KEYS
 from .meters import METERS
 from .epex import ATTRIBUTION, PRICE_KEYS
@@ -83,6 +86,34 @@ async def async_setup_entry(hass, entry, async_add_entities):
         key=key, translation_key=key, native_unit_of_measurement="EUR",
         suggested_display_precision=2,
     )) for key in RESULT_KEYS)
+
+
+    installation = entry.data.get("installation")
+    if installation:
+        scope = sha256(installation.encode()).hexdigest()[:16]
+        path = Path(hass.config.path(f".balans-feed-{entry.entry_id}-{scope}.json.gz"))
+        if await hass.async_add_executor_job(path.is_file):
+            battery = BatteryCoordinator(hass, entry, path)
+            await battery.async_refresh()
+            async_add_entities([BatterySensor(battery, entry.entry_id, SensorEntityDescription(
+                key="battery_result", translation_key="battery_result",
+                native_unit_of_measurement="EUR", suggested_display_precision=2,
+            ))])
+
+
+class BatterySensor(BalansEntity, SensorEntity):
+    """Local estimate, deliberately excluded from cumulative Energy statistics."""
+
+    @property
+    def native_value(self):
+        return (self.coordinator.data or {}).get("result")
+
+    @property
+    def extra_state_attributes(self):
+        data = self.coordinator.data if self.coordinator.last_update_success else {}
+        return {**(data or {}), "balans_key": "battery_result",
+                "balans_entry": self.coordinator.config_entry.entry_id,
+                "source": "local", "mijnbatterij": "offline"}
 
 
 class ProviderSensor(BalansEntity, SensorEntity):

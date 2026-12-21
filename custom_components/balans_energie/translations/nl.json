@@ -143,6 +143,9 @@
       },
       "meter_coverage": {
         "name": "Beschikbare lokale meters"
+      },
+      "battery_result": {
+        "name": "Batterijresultaat indicatief"
       }
     },
     "binary_sensor": {

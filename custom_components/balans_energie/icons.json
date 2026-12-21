@@ -87,6 +87,9 @@
       },
       "meter_coverage": {
         "default": "mdi:meter-electric"
+      },
+      "battery_result": {
+        "default": "mdi:battery-clock-outline"
       }
     },
     "binary_sensor": {

@@ -1,0 +1,165 @@
+"""Calculate indicative results from a private, entry-specific meter feed."""
+from datetime import datetime, timedelta
+from decimal import Decimal
+import gzip
+import json
+from statistics import median
+
+from .finance import Flow, Stock, account
+from .history import NL, ZERO, _amount, capacity, day_bounds
+from .mijnbatterij import drafts, simulate
+
+
+def fit(rows, start, end):
+    """Use complete days only. Reduce sensitivity to the counter reporting cadence."""
+    first = max(start, end - 28*86400)
+    samples = []
+    for hours in (1, 2, 3):
+        points = []
+        for t in range(first, end+1, 3600*hours):
+            r = rows.get(t-900, {})
+            values = [r.get(k) for k in ("charged", "discharged", "soc")]
+            if None not in values:
+                points.append(values)
+        try:
+            samples.append(capacity(points))
+        except ValueError:
+            continue
+    if len(samples) < 2:
+        raise ValueError("Insufficient independent fits")
+    full_in, full_out = map(median, zip(*samples))
+    totals = {k: sum(q[k] for t,q in rows.items() if first <= t < end)
+              for k in ("ac_in", "dc_in", "ac_out", "dc_out", "covered")}
+    if totals["covered"] < .99*(end-first):
+        raise ValueError("Insufficient power coverage")
+    charge = totals["dc_in"]/totals["ac_in"]
+    discharge = totals["ac_out"]/totals["dc_out"]
+    if not (0 < charge <= 1 and 0 < discharge <= 1):
+        raise ValueError("Invalid AC/DC balance")
+    return full_in, full_out, charge, discharge
+
+
+def tariffs(terms, stamp, prices):
+    label = datetime.fromtimestamp(stamp, NL).date().isoformat()
+    term, = [v for v in terms if v["from"] <= label < v["until"]]
+    fee, multiplier = _amount(term["fee"]), _amount(term["multiplier"])
+    buy, sell, source = prices
+    return (None if buy is None else _amount(buy)*multiplier+fee,
+            None if sell is None else _amount(sell)*multiplier-fee, source)
+
+
+def opening(rows, anchor, terms, eta, full):
+    """Estimate only the unknown opening lot, then let its share run down."""
+    expense = energy = ZERO
+    for t, q in rows.items():
+        if not anchor-172800 <= t < anchor or q["covered"] < 891 or not q.get("price"):
+            continue
+        buy, sell, _ = tariffs(terms, t, q["price"])
+        if buy is None or sell is None:
+            continue
+        grid, total = _amount(q["grid_charge"]), _amount(q["ac_in"])
+        expense += grid*buy + (total-grid)*sell
+        energy += total
+    if energy <= 0:
+        raise ValueError("No replacement cost observations")
+    energy_at_start = _amount(rows[anchor-900]["soc"])*_amount(full)/100
+    return Stock(energy_at_start, energy_at_start*expense/energy/eta)
+
+
+def calculate(data, now):
+    rows = {int(k):v for k,v in data["rows"].items()}
+    anchor = max(data["anchor"], day_bounds(
+        (datetime.fromtimestamp(min(rows), NL).date()+timedelta(days=2)).isoformat())[0])
+    if data["anchor"]-min(rows) >= 86400:
+        anchor = data["anchor"]
+    end = max(rows)+900
+    if end > now or now-end > 2100 or not 0 <= now-data["generated"] <= 1800:
+        raise ValueError("Stale measurements")
+    last_closed = day_bounds(datetime.fromtimestamp(end, NL).date().isoformat())[0]
+    full_in, full_out, eta_in, eta_out = fit(rows, anchor, last_closed)
+    ratio = _amount(full_out)/_amount(full_in)
+    initial = opening(rows, anchor, data["terms"], _amount(eta_in)*ratio, full_out)
+    stock = initial
+    remaining = Decimal(1)
+    daily = []
+    simulated = {}
+    t = anchor
+    while t < end:
+        label = datetime.fromtimestamp(t, NL).date().isoformat()
+        _, midnight = day_bounds(label)
+        stop = min(end, midnight)
+        block = [rows[k] for k in range(t, stop, 900)]
+        sums = {k: sum(q[k] for q in block) for k in
+                ("covered","ac_in","dc_in","ac_out","dc_out")}
+        # Partial days use observed conversion where available.
+        ci = sums["dc_in"]/sums["ac_in"] if sums["ac_in"] else eta_in
+        co = sums["ac_out"]/sums["dc_out"] if sums["dc_out"] else eta_out
+        ci = _amount(ci if 0 < ci <= 1 else eta_in)*ratio
+        co = _amount(co if 0 < co <= 1 else eta_out)
+        savings = trading = spent = released = ZERO
+        estimated = 0
+        intervals = []
+        for stamp,q in zip(range(t,stop,900),block,strict=True):
+            if q["covered"] < 810 or not q.get("price"):
+                raise ValueError("Missing interval")
+            buy, sell, source = tariffs(data["terms"], stamp, q["price"])
+            estimated += int(source != "history")
+            for side, energy, share in q["runs"]:
+                ac, grid = _amount(energy), _amount(share)
+                if side == "in":
+                    flow = Flow(grid, ZERO, ac-grid, ZERO, ac, ZERO)
+                elif side == "out":
+                    flow = Flow(ZERO, grid, ZERO, ac-grid, ZERO, ac)
+                else:
+                    raise ValueError("Invalid direction")
+                result = account(stock, flow, buy, sell, ci, co)
+                if result is None:
+                    raise ValueError("Insufficient inventory or missing price")
+                if side == "out":
+                    remaining *= result["stock"].energy / stock.energy
+                stock = result["stock"]
+                savings += result["savings"]
+                trading += result["trading"]
+                spent += result["charge_expense"] + result["foregone_export"]
+                released += result["released_cost"]
+            intervals.append(dict(start=datetime.fromtimestamp(stamp,NL).isoformat(),
+                                  charged=q["dc_in"], discharged=q["dc_out"],
+                                  **{"import": q["grid_in"], "export": q["grid_out"]}))
+        soc = block[-1]["soc"]
+        if soc is None or not 0 <= soc <= 100:
+            raise ValueError("Missing SOC")
+        measured = _amount(soc)*_amount(full_out)/100
+        delta = measured-stock.energy
+        # Reconcile the energy at midnight; retain the full remaining book cost.
+        if stop == midnight and measured > 0 and stock.energy > 0:
+            stock = Stock(measured, stock.cost)
+        day = dict(date=label, result=float(savings+trading), savings=float(savings),
+                   trading=float(trading), spent=float(spent), released=float(released),
+                   estimated=estimated, quarters=len(block), coverage=sums["covered"]/(stop-t),
+                   observed_soc=soc, correction=float(delta), cost=float(stock.cost),
+                   stock=float(stock.energy), complete=stop==midnight)
+        daily.append(day)
+        if stop == midnight:
+            messages = drafts(label, dict(day, intervals=intervals))
+            for path, body in messages.items():
+                simulate(simulated, path, body, day["coverage"])
+        t = stop
+    day = daily[-1]
+    return {**day, "stamp":end, "through":datetime.fromtimestamp(end, NL).isoformat(),
+            "previous":daily[-2] if len(daily)>1 else None,
+            "history": [{k:v[k] for k in ("date","result","estimated","quarters")}
+                        for v in daily[-7:]],
+            "eta_in":eta_in, "eta_out":eta_out, "cycle":eta_in*eta_out*float(ratio),
+            "capacity":full_out, "opening_kwh":float(initial.energy),
+            "opening_cost":float(initial.cost), "opening_share":float(remaining),
+            "simulated":len(simulated), "uploaded":False, "quality":"indicative"}
+
+
+def read_feed(path, now):
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("No local meter file")
+    with gzip.open(path) as stream:
+        raw = stream.read(32*1024*1024+1)
+    if len(raw) > 32*1024*1024:
+        raise ValueError("Local meter file too large")
+    return calculate(json.loads(raw), now)

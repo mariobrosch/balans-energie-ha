@@ -303,3 +303,28 @@ class ResultsCoordinator(DataUpdateCoordinator):
                     AttributeError, ArithmeticError):
                 _LOGGER.debug("Unable to read provider period")
         return values
+
+
+class BatteryCoordinator(DataUpdateCoordinator):
+    """Local only. The meter feed is independent of Balans HTTP polling."""
+
+    def __init__(self, hass, entry, path):
+        super().__init__(hass, _LOGGER, config_entry=entry, name=f"{DOMAIN}_battery",
+                         update_interval=timedelta(minutes=3))
+        self.path = path
+        self._last = None
+
+    async def _async_update_data(self):
+        from .battery import read_feed
+        try:
+            now = dt_util.utcnow().timestamp()
+            modified = await self.hass.async_add_executor_job(lambda: self.path.stat().st_mtime_ns)
+            if (self.data and modified == self._last and
+                    0 <= now-self.data["stamp"] < 1800):
+                return self.data
+            data = await self.hass.async_add_executor_job(read_feed, self.path, now)
+            self._last = modified
+            return data
+        except (ValueError, KeyError, TypeError, ArithmeticError, OSError, EOFError,
+                AttributeError, IndexError):
+            raise UpdateFailed("Local battery inputs are incomplete or stale") from None

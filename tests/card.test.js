@@ -50,7 +50,12 @@ window.dashboardTest = (() => {
   card.hass={states};
   if (!root.querySelector(".signals").textContent.includes("aFRR ja") ||
       !root.querySelector(".results").textContent.includes("3 verwerkte dagen")) throw Error("Provider coverage");
-  card.setConfig({entry:"second",show_market:false,show_results:false});
-  if (root.querySelector(".results,.signals")) throw Error("Optional sections");
+  add("second","battery_result",0,{through:new Date().toISOString(),date:"2026-12-19",
+      trading:1,savings:-1,eta_in:0.937,history:[{date:"2026-12-18",result:-1}]});
+  card.hass={states};
+  if (!root.querySelector(".battery").textContent.includes("93,7%") ||
+      !root.querySelector(".battery").textContent.includes("geen verzending")) throw Error("Battery view");
+  card.setConfig({entry:"second",show_market:false,show_results:false,show_battery:false});
+  if (root.querySelector(".results,.signals,.battery")) throw Error("Optional sections");
   return "Dashboard checks passed";
 })();

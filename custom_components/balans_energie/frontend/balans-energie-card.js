@@ -1,6 +1,6 @@
 /** Balans Energie – standalone Home Assistant card. */
 const tag = "balans-energie-card";
-const defaults = { mode: "standard", show_summary: true, show_market: true, show_results: true };
+const defaults = { mode: "standard", show_summary: true, show_market: true, show_results: true, show_battery: true };
 const quarter = 900000;
 const clock = new Intl.DateTimeFormat("nl-NL", {
   timeZone: "Europe/Amsterdam", hour: "2-digit", minute: "2-digit",
@@ -110,6 +110,39 @@ function marketView(data) {
        <div>— = onbekend · geen afrekening</div></div></section>`;
 }
 
+function batteryView(data) {
+  const item = data.get("battery_result");
+  if (!item) return "";
+  const a = item.attributes;
+  const stamp = Date.parse(a.through);
+  if (numeric(item.state) === null || !Number.isFinite(stamp) || Date.now()-stamp > 35*60000)
+    return '<section class="summary battery"><h3>Batterijresultaat</h3>Geen actuele berekening</section>';
+  const cash = new Intl.NumberFormat("nl-NL",{style:"currency",currency:"EUR"});
+  const money = n => numeric(n) === null ? "—" : cash.format(+n);
+  const number = (v,places=1) => numeric(v) === null ? "—" : (+v).toFixed(places).replace(".",",");
+  const percent = v => numeric(v) === null ? "—" : number(v*100)+"%";
+  const label = v => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ?
+    new Intl.DateTimeFormat("nl-NL",{day:"numeric",month:"short",timeZone:"Europe/Amsterdam"}).format(new Date(v+"T12:00Z")) : "—";
+  const days = Array.isArray(a.history) ? a.history.slice(-7) : [];
+  return `<section class="summary battery">
+    <h3>Batterijresultaat · indicatief</h3>
+    <div class="detail"><span>${label(a.date)} tot ${clock.format(stamp)}</span>
+      <strong>${money(item.state)}</strong></div>
+    <div class="summary-grid">
+      <div>Handel<b>${money(a.trading)}</b></div>
+      <div>Besparing<b>${money(a.savings)}</b></div>
+      <div>Voorraad (DC)<b>${number(a.stock)} kWh</b></div>
+      <div>Voorraadkosten<b>${money(a.cost)}</b></div>
+      <div>Laadrendement<b>${percent(a.eta_in)}</b></div>
+      <div>Ontlaadrendement<b>${percent(a.eta_out)}</b></div>
+      <div>Cyclus incl. opslag · ${percent(a.cycle)}</div>
+    </div>
+    <div class="battery-days">${days.map(d=>`<div><small>${label(d.date)}</small><b>${money(d.result)}</b></div>`).join("")}</div>
+    <small>Meetdekking ${percent(a.coverage)} · ${number(a.estimated,0)} van ${number(a.quarters,0)} kwartieren met voorlopige prijs</small>
+    <small>Mijnbatterij · lokale proef, geen verzending</small>
+  </section>`;
+}
+
 function resultView(data) {
   const month = data.get("provider_month");
   if (!month) return "";
@@ -173,6 +206,12 @@ strong{font-size:clamp(18px,7cqw,30px);display:block;line-height:1.55;letter-spa
 .legend.spot::before{background:var(--spot);width:14px;height:3px}
 .legend.market::before{background:var(--market)}
 .summary{margin-top:16px;border-top:1px solid var(--divider-color,#8884)}
+.battery .detail{margin:0 0 12px}
+.battery strong{color:var(--accent);font-size:23px}
+.battery>small{display:block;line-height:1.55}
+.battery-days{display:grid;grid-template-columns:repeat(auto-fit,minmax(78px,1fr));gap:8px;margin:12px 0}
+.battery-days div{padding:7px;background:var(--soft);border-radius:8px}
+.battery-days b{display:block;margin-top:3px;font-size:13px;overflow-wrap:anywhere}
 .summary h3{font-size:14px;margin:14px 0}
 .summary-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 .summary-grid b{display:block;font-size:16px;margin:3px 0;overflow-wrap:anywhere}
@@ -229,6 +268,7 @@ class BalansCard extends HTMLElement {
     };
     if (!data) return content("Balans Energie · Geen prijsbron beschikbaar");
     content(imbalanceView(data,this.chart,sourceName(id,this.groups),Date.now()) +
+      (this.config.show_battery ? batteryView(data) : "") +
       (this.config.show_market ? marketView(data) : "") +
       (this.config.show_results ? resultView(data) : "") +
       (this.config.show_summary ? summaryView(data) : ""));
@@ -290,6 +330,7 @@ class BalansEditor extends HTMLElement {
     field("mode","Weergave",[["compact","Compact"],["standard","Standaard"]]);
     c.show_chart ??= c.mode !== "compact";
     field("show_chart","Prijsgrafiek");
+    field("show_battery","Batterijresultaat");
     field("show_market","Marktsignalen");
     field("show_results","Voordeel t.o.v. vast");
     field("show_summary","Prijzen afgelopen 24 uur");
