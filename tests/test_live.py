@@ -174,6 +174,19 @@ class LiveTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(call.kwargs["params"], {"installation": "saved"})
         self.assertFalse(call.kwargs["allow_redirects"])
 
+    async def test_summary_discovery(self):
+        self.client._authenticated = True
+        links = '<a href="/customer/account/"></a><a href="/customer/test1234/"></a>'
+        self.session.get.side_effect = [
+            response(text=links + '<a href="/customer/other123/"></a>', mime="text/html"),
+            response(text=links, mime="text/html"),
+            response(text='{"importKwh":0}'),
+        ]
+        self.assertEqual(await self.client.async_get_summary(), {})
+        self.assertIsNone(self.client.installation)
+        self.assertEqual((await self.client.async_get_summary())["import_energy_24h"], 0)
+        self.assertEqual(self.client.installation, "test1234")
+
     async def test_invalid_summary(self):
         self.client.installation = "saved"
         for body in ('{}', '[]', '{"importKwh":true}', '{"averageImport":NaN}'):

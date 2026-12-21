@@ -27,6 +27,20 @@ class LoginForm(HTMLParser):
             self.token = fields.get("value")
 
 
+class InstallationLinks(HTMLParser):
+    """Recognize only direct dashboard links in the customer index."""
+
+    def __init__(self):
+        super().__init__()
+        self.candidates = set()
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "a":
+            match = re.fullmatch(r"/customer/([a-zA-Z0-9_-]+)/?", dict(attrs).get("href") or "")
+            if match and match[1] != "account":
+                self.candidates.add(match[1])
+
+
 def check_status(response):
     if response.status == 429 or (response.status == 503 and "Retry-After" in response.headers):
         raise PriceError("rate_limited", response.headers.get("Retry-After"))
@@ -153,6 +167,16 @@ class DashboardClient:
 
     async def async_get_summary(self):
         """Read the rolling summary with the dashboard's authenticated session."""
+        if not self.installation and self._authenticated:
+            async with self.session.get(
+                ORIGIN + "/customer/", timeout=TIMEOUT, allow_redirects=False,
+            ) as response:
+                check_status(response)
+                if response.content_type == "text/html":
+                    links = InstallationLinks()
+                    links.feed(await response.text())
+                    if len(links.candidates) == 1:
+                        self.installation = links.candidates.pop()
         if not self.installation:
             return {}
         async with self.session.get(
