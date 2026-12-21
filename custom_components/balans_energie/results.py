@@ -57,3 +57,54 @@ def provider_results(data, interval, period, today):
         result["provider_day"] = dict(metrics(rows[last]), period=last)
         result[key]["completed_dates"] = complete
     return result
+
+
+def day_audit(payload, label):
+    """Check time coverage and provider amounts independently of live indications."""
+    from datetime import timedelta, timezone
+
+    day = date.fromisoformat(label)
+    midnight = datetime.combine(day, datetime.min.time(), NL)
+    start = midnight.astimezone(timezone.utc)
+    end = (midnight + timedelta(days=1)).astimezone(timezone.utc)
+    pricing = payload["pricing"]
+    if (payload["period"] != label or payload["interval"] != "day"
+            or payload["timezone"] != "Europe/Amsterdam"
+            or pricing["include_vat"] is not True or pricing["include_delivery_cost"] is not True
+            or len(payload["series"]) != 1 or payload["series"][0]["status"] != "complete"
+            or payload["series"][0]["date"] != label):
+        raise ValueError("Day not complete")
+    rows = payload["day_detail"]["intervals"]
+    expected = int((end - start).total_seconds() // 900)
+    if len(rows) != expected:
+        raise ValueError("Incomplete day")
+    totals = {"import_cost_eur": Decimal(0), "export_revenue_eur": Decimal(0)}
+    active = {"afrr_import_kwh": 0, "afrr_export_kwh": 0}
+    covered = 0
+    for row in sorted(rows, key=lambda r: r["timestamp"]):
+        if datetime.fromisoformat(row["timestamp"]) != start:
+            raise ValueError("Missing or repeated quarter")
+        start += timedelta(minutes=15)
+        if datetime.fromisoformat(row["end_timestamp"]) != start:
+            raise ValueError("Unexpected interval")
+        for key in (*totals, *active):
+            value = row[key]
+            if type(value) not in (int, Decimal) or not Decimal(value).is_finite():
+                raise ValueError("Missing interval value")
+            if key in active:
+                if value < 0:
+                    raise ValueError("Invalid activation")
+                active[key] += int(value > 0)
+            else:
+                totals[key] += value
+        breakdown = row.get("market_breakdown") or {}
+        if breakdown.get("available") is True and breakdown.get("include_vat") is True:
+            covered += 1
+    day_totals = metrics(payload["totals"])
+    # The API rounds daily amounts to 0.001 and quarter amounts to 0.000001.
+    tolerance = Decimal("0.0005") + expected * Decimal("0.0000005")
+    matches = all(abs(totals[k] - day_totals[total]) <= tolerance for k, total in (
+        ("import_cost_eur", "total_buy_eur"), ("export_revenue_eur", "total_sell_eur")))
+    return {"quarters": expected, "breakdown_quarters": covered, "amounts_match": matches,
+            "afrr_import_quarters": active["afrr_import_kwh"],
+            "afrr_export_quarters": active["afrr_export_kwh"], **totals}

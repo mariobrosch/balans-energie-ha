@@ -246,17 +246,26 @@ class ResultsCoordinator(DataUpdateCoordinator):
 
     async def _async_update_data(self):
         from .prices import retry_after_seconds
-        from .results import NL, provider_results
+        from .results import NL, day_audit, provider_results
 
         if self.hass.loop.time() < self._retry_at:
             raise UpdateFailed("Waiting for provider")
         today = dt_util.utcnow().astimezone(NL).date()
         values = {}
-        for interval, period in (("month", today.strftime("%Y-%m")), ("year", str(today.year))):
+        periods = [("month", today.strftime("%Y-%m")), ("year", str(today.year))]
+        if not self.client.installation:
+            return {}
+        for interval, period in periods:
             try:
                 payload = await self.client.async_results(interval, period)
-                if payload is not None:
+                if payload is None:
+                    continue
+                if interval == "day":
+                    values["provider_day"].update(day_audit(payload, period))
+                else:
                     values.update(provider_results(payload, interval, period, today))
+                    if interval == "month" and "provider_day" in values:
+                        periods.append(("day", values["provider_day"]["period"]))
             except PriceError as error:
                 if error.reason == "rate_limited":
                     self._retry_at = self.hass.loop.time() + retry_after_seconds(error.retry_after)
