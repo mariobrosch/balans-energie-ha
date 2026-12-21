@@ -1,6 +1,6 @@
 /** Balans Energie – standalone Home Assistant card. */
 const tag = "balans-energie-card";
-const defaults = { mode: "standard", show_summary: true, show_market: true, show_results: true, show_battery: true };
+const defaults = { mode: "standard", show_summary: true, show_market: true, show_results: true, show_battery: true, show_periods: true, show_quality: true };
 const quarter = 900000;
 const clock = new Intl.DateTimeFormat("nl-NL", {
   timeZone: "Europe/Amsterdam", hour: "2-digit", minute: "2-digit",
@@ -110,7 +110,45 @@ function marketView(data) {
        <div>— = onbekend · geen afrekening</div></div></section>`;
 }
 
-function batteryView(data) {
+function periodView(periods, key, config, money, en) {
+  if (!periods?.[key] || !(config.show_periods || config.show_quality)) return "";
+  const t = (nl,english) => en ? english : nl;
+  const item = periods[key];
+  const options = [["day",t("Dag","Day")],["month",t("Maand","Month")],["year",t("Jaar","Year")]];
+  const title = t("Batterijwinst","Battery earnings");
+  const format = s => /^\d{4}-\d{2}-\d{2}$/.test(s) ?
+    new Intl.DateTimeFormat(en?"en-GB":"nl-NL",{day:"numeric",month:"short",year:"numeric",
+      timeZone:"Europe/Amsterdam"}).format(new Date(s+"T12:00Z")) : "—";
+  const n = v => Number.isSafeInteger(v) && v>=0 ? v : 0;
+  const partial = n(item.days) < n(item.expected);
+  const c = item.counts || {};
+  const kinds = [
+    ["final",t("Definitief · Balans","Final · Balans"),"var(--accent)"],
+    ["settlement",t("Vastgesteld · TenneT","Settled · TenneT"),"var(--spot)"],
+    ["provisional",t("Voorlopig","Provisional"),"var(--market)"],
+    ["missing",t("Ontbrekend","Missing"),"var(--error-color,#d04747)"],
+    ["unused",t("Geen prijs nodig","No price needed"),"var(--muted)"]
+  ].filter(([k])=>k!=="unused" || n(c[k]));
+  const total = kinds.reduce((a,[k])=>a+n(c[k]),0);
+  return `<div class="periods">
+    <div class="ranges" role="group" aria-label="${title}">
+      ${options.map(([k,label])=>`<button type="button" data-range="${k}" aria-pressed="${key===k}">
+        ${label}${config.show_periods?`<b>${money(periods[k]?.result)}</b>`:""}</button>`).join("")}
+    </div>
+    ${config.show_periods?`<small>${partial?t("Deeltotaal · ","Partial · "):""}${format(item.first)}${item.last!==item.first?" – "+format(item.last):""} · ${n(item.days)}/${n(item.expected)} ${t("dagen","days")}</small>
+      <div class="breakdown"><span>${t("Handel","Trading")} <b>${money(item.trading)}</b></span>
+      <span>${t("Besparing","Savings")} <b>${money(item.savings)}</b></span></div>
+      ${item.reference?`<small>${t("Bevat voorbeeldtarieven","Includes example tariffs")}</small>`:""}`:""}
+    ${config.show_quality && total?`<div class="quality">
+      <b>${t("Prijsstatus","Price status")} · ${total} ${t("kwartieren","quarters")}</b>
+      <div class="segments" aria-hidden="true">${kinds.map(([k,,color])=>`<i style="flex:${n(c[k])};background:${color}"></i>`).join("")}</div>
+      ${kinds.map(([k,name,color])=>`<div class="kind"><i style="background:${color}"></i>${name}<b>${n(c[k])}</b></div>`).join("")}
+      <small>${t("TenneT bevestigt de marktprijs. De batterijwinst blijft een schatting.","TenneT confirms market prices. Earnings remain estimates.")}</small>
+    </div>`:""}
+  </div>`;
+}
+
+function batteryView(data, config, range, en) {
   const item = data.get("battery_result");
   if (!item) return "";
   const a = item.attributes;
@@ -120,7 +158,7 @@ function batteryView(data) {
   const updated = waiting ? numeric(a.meter_end)*1000 : stamp;
   if (item.state === "unavailable" || last === null || !Number.isFinite(stamp) || Date.now()-updated > 35*60000)
     return '<section class="summary battery"><h3>Batterijresultaat</h3>Geen actuele berekening</section>';
-  const cash = new Intl.NumberFormat("nl-NL",{style:"currency",currency:"EUR"});
+  const cash = new Intl.NumberFormat(en?"en-GB":"nl-NL",{style:"currency",currency:"EUR"});
   const money = n => numeric(n) === null ? "—" : cash.format(Math.abs(+n)<0.005 ? 0 : +n);
   const number = (v,places=1) => numeric(v) === null ? "—" : (+v).toFixed(places).replace(".",",");
   const percent = v => numeric(v) === null ? "—" : number(v*100)+"%";
@@ -133,9 +171,10 @@ function batteryView(data) {
     ${waiting ? `<small>Actueel resultaat onbekend · voor ${number(a.missing_quarters,0)} kwartieren ontbreken prijzen</small>` : ""}
     <div class="detail"><span>${waiting ? "Laatst berekend · " : ""}${label(a.date)}${a.complete ? "" : " tot "+clock.format(stamp)}</span>
       <strong>${money(last)}</strong></div>
+    ${periodView(a.periods,range,config,money,en)}
     <div class="summary-grid">
-      <div>Handel<b>${money(a.trading)}</b></div>
-      <div>Besparing<b>${money(a.savings)}</b></div>
+      ${a.periods && config.show_periods ? "" : `<div>Handel<b>${money(a.trading)}</b></div>
+      <div>Besparing<b>${money(a.savings)}</b></div>`}
       <div>Voorraad (DC)<b>${number(a.stock)} kWh</b></div>
       <div>Voorraadkosten<b>${money(a.cost)}</b></div>
       <div>Laadrendement<b>${percent(a.eta_in)}</b></div>
@@ -143,8 +182,8 @@ function batteryView(data) {
       <div>Cyclus incl. opslag · ${percent(a.cycle)}</div>
     </div>
     <div class="battery-days">${days.map(d=>`<div><small>${label(d.date)}</small><b>${money(d.result)}</b></div>`).join("")}</div>
-    <small>Prijzen · Balans en TenneT</small>
-    <small>Meetdekking ${percent(a.coverage)} · ${number(a.estimated,0)} van ${number(a.quarters,0)} kwartieren met voorlopige prijs</small>
+
+    <small>Meetdekking ${percent(a.coverage)}</small>
     <small>Gemeten lading · ${number(a.observed_soc,0)}% · voorraad geschat</small>
     ${a.reference ? "<small>Rekenvoorbeeld met historische tariefcomponenten</small>" : ""}
     <small>Mijnbatterij · ${a.mijnbatterij === "offline" ? "lokale proef, geen verzending" :
@@ -218,6 +257,17 @@ strong{font-size:clamp(18px,7cqw,30px);display:block;line-height:1.55;letter-spa
 .legend.spot::before{background:var(--spot);width:14px;height:3px}
 .legend.market::before{background:var(--market)}
 .summary{margin-top:16px;border-top:1px solid var(--divider-color,#8884)}
+.ranges{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:12px 0 6px}
+.ranges button{cursor:pointer;background:var(--soft);border:1px solid transparent;color:inherit;font:inherit;font-size:13px;border-radius:10px;padding:9px 2px;overflow-wrap:anywhere}
+.ranges button[aria-pressed=true]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)}
+.ranges b{display:block;font-size:clamp(13px,4cqw,18px);margin-top:4px}
+.breakdown{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px;margin:10px 0;font-size:13px}
+.periods{margin-bottom:16px}
+.quality{padding:12px;background:var(--soft);border-radius:10px;font-size:13px}
+.segments{display:flex;height:8px;overflow:hidden;border-radius:4px;margin:10px 0}
+.kind{display:flex;align-items:center;gap:8px;margin:5px 0}
+.kind i{height:9px;width:9px;border-radius:50%}
+.kind b{margin-left:auto}
 .battery .detail{margin:0 0 12px}
 .battery strong{color:var(--accent);font-size:23px}
 .battery>small{display:block;line-height:1.55}
@@ -242,6 +292,7 @@ class BalansCard extends HTMLElement {
     this.attachShadow({mode:"open"});
   }
   setConfig(config) {
+    this.range = "day";
     this.selected = null;
     this.config = {...defaults, ...config};
     this.render();
@@ -249,7 +300,10 @@ class BalansCard extends HTMLElement {
   set hass(hass) {
     const groups = sources(hass);
     const group = this.selected || this.config?.entry || defaultSource(groups);
-    const changed = [...groups.keys()].join(",") !== [...(this.groups?.keys() || [])].join(",");
+    const en = hass?.language?.startsWith("en") || false;
+    const languageChanged = en !== this.en;
+    this.en = en;
+    const changed = languageChanged || [...groups.keys()].join(",") !== [...(this.groups?.keys() || [])].join(",");
     const next = groups.get(group) || new Map();
     this.groups = groups;
     if (!changed && this.data && next.size === this.data.size &&
@@ -269,6 +323,13 @@ class BalansCard extends HTMLElement {
     const root = this.shadowRoot;
     const content = html => {
       root.innerHTML = '<style>' + css + '</style><ha-card>' + html + '</ha-card>';
+      root.querySelectorAll("button[data-range]").forEach(button => {
+        button.onclick = () => {
+          this.range = button.dataset.range;
+          this.render();
+          root.querySelector('button[aria-pressed="true"]')?.focus({preventScroll:true});
+        };
+      });
       if (this.groups.size < 2 || this.config.entry) return;
       const picker = document.createElement("select");
       picker.setAttribute("aria-label","Prijsbron");
@@ -280,7 +341,7 @@ class BalansCard extends HTMLElement {
     };
     if (!data) return content("Balans Energie · Geen prijsbron beschikbaar");
     content(imbalanceView(data,this.chart,sourceName(id,this.groups),Date.now()) +
-      (this.config.show_battery ? batteryView(data) : "") +
+      (this.config.show_battery ? batteryView(data,this.config,this.range,this.en) : "") +
       (this.config.show_market ? marketView(data) : "") +
       (this.config.show_results ? resultView(data) : "") +
       (this.config.show_summary ? summaryView(data) : ""));
@@ -343,6 +404,8 @@ class BalansEditor extends HTMLElement {
     c.show_chart ??= c.mode !== "compact";
     field("show_chart","Prijsgrafiek");
     field("show_battery","Batterijresultaat");
+    field("show_periods","Dag-, maand- en jaarresultaten");
+    field("show_quality","Prijsstatus per periode");
     field("show_market","Marktsignalen");
     field("show_results","Voordeel t.o.v. vast");
     field("show_summary","Prijzen afgelopen 24 uur");

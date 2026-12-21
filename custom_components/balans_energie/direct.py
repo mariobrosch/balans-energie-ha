@@ -104,7 +104,18 @@ def attach_prices(data, cache, history):
             counts.update(sources[i] for i in required if sources[i])
             if any(pair[i] is None for i in required):
                 missing.append(t)
-        confirmed = all(sources[i] == "Balans" for i in required)
+        used = {sources[i] for i in required}
+        if not used:
+            row["quality"] = "unused"
+        elif None in used:
+            row["quality"] = "missing"
+        elif used == {"Balans"}:
+            row["quality"] = "final"
+        elif used <= {"Balans", "TenneT"}:
+            row["quality"] = "settlement"
+        else:
+            row["quality"] = "provisional"
+        confirmed = used == {"Balans"}
         row["price"] = [*pair, "history" if confirmed else "estimate"]
     return {"price_sources":dict(counts), "missing_quarters":len(missing),
             "priced_until":min(missing, default=end), "meter_end":end}

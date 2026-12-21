@@ -76,9 +76,22 @@ class BatteryTests(unittest.TestCase):
         self.assertEqual(r["missing_quarters"], 0)
         self.assertAlmostEqual(r["previous"]["result"], 8.64*.2-12*.1)
         self.assertEqual(set(r["price_sources"]), {"TenneT"})
+        archive = {}
+        r = priced_result(data, now, cache, {}, archive=archive)
+        self.assertEqual(len(archive), 3)
+        self.assertEqual(r["periods"]["year"]["counts"], {"settlement":290})
+        self.assertEqual(r["periods"]["month"]["days"], 4)
+        self.assertAlmostEqual(r["periods"]["month"]["result"], sum(x["result"] for x in r["history"]))
+        day = cache["2026-12-20"]
+        day["Balans"] = day["TenneT"].copy()
+        r = priced_result(data, now, cache, {}, archive=archive)
+        self.assertEqual(r["periods"]["day"]["counts"], {"final":2})
+        self.assertEqual(r["periods"]["year"]["days"], 4)
         del cache["2026-12-20"]
         r = priced_result(data, now, cache, {})
         self.assertEqual(r["missing_quarters"], 2)
+        self.assertIsNone(r["periods"]["day"]["result"])
+        self.assertEqual(r["periods"]["day"]["counts"], {"missing":2})
         self.assertEqual(r["date"], "2026-12-19")
         self.assertTrue(r["complete"])
 
@@ -93,3 +106,14 @@ class BatteryTests(unittest.TestCase):
                                    {"volume_kwh":1,"price_eur_per_kwh":1}]),-.5)
         with self.assertRaises(ValueError):
             weighted([{"volume_kwh":2,"price_eur_per_kwh":None}])
+
+    def test_calendar_boundary(self):
+        from custom_components.balans_energie.battery import periods
+        end = int(datetime(2027,1,1,0,15,tzinfo=NL).timestamp())
+        rows = {str(end-900):{"quality":"provisional"}}
+        archive = {"2026-12-31":{"result":12}}
+        days = {"2027-01-01":dict(result=-1,trading=-2,savings=1,reference=False,complete=False)}
+        result = periods(days,rows,end,archive)
+        self.assertEqual(result["year"]["result"], -1)
+        self.assertEqual(result["day"]["counts"], {"provisional":1})
+        self.assertFalse(archive)

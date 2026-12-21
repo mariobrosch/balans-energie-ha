@@ -55,6 +55,17 @@ window.dashboardTest = (() => {
   card.hass={states};
   if (!root.querySelector(".battery").textContent.includes("93,7%") ||
       !root.querySelector(".battery").textContent.includes("geen verzending")) throw Error("Battery view");
+  const periods = Object.fromEntries(["day","month","year"].map((k,i)=>[k,
+    {result:i-1,days:1,expected:i+1,first:"2026-12-19",last:"2026-12-19",counts:{final:1,provisional:i}}]));
+  add("second","battery_result",0,{through:new Date().toISOString(),periods});
+  card.hass={states};
+  root.querySelector('[data-range="year"]').click();
+  if (!root.querySelector(".quality").textContent.includes("3 kwartieren") ||
+      !root.querySelector(".periods").textContent.includes("Deeltotaal")) throw Error("Period picker");
+  card.hass={states,language:"en"};
+  if (!root.querySelector(".quality").textContent.includes("3 quarters")) throw Error("English periods");
+  card.setConfig({entry:"second",show_quality:false});
+  if (root.querySelector(".quality")) throw Error("Hide quality");
   add("second","battery_result","unknown",{through:new Date(start-86400000).toISOString(),
       meter_end:start/1000,date:"2026-12-19",missing_quarters:12,result:1.55,complete:true});
   card.hass={states};

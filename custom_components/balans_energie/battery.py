@@ -69,7 +69,7 @@ def opening(rows, anchor, terms, eta, full):
     return Stock(energy_at_start, energy_at_start*expense/energy/eta)
 
 
-def calculate(data, now, status=None, outbox=None):
+def calculate(data, now, status=None, outbox=None, days=None):
     rows = {int(k):v for k,v in data["rows"].items()}
     anchor = max(data["anchor"], day_bounds(
         (datetime.fromtimestamp(min(rows), NL).date()+timedelta(days=2)).isoformat())[0])
@@ -149,6 +149,8 @@ def calculate(data, now, status=None, outbox=None):
                    observed_soc=soc, correction=float(delta), cost=float(stock.cost),
                    stock=float(stock.energy), complete=stop==midnight)
         daily.append(day)
+        if days is not None:
+            days[label] = {k:day[k] for k in ("result","trading","savings","reference","complete")}
         if outbox is not None:
             messages = drafts(label, dict(day, intervals=intervals), partial=stop != midnight)
             path = "/api/live" if stop != midnight else "/api/results/daily"
@@ -178,7 +180,47 @@ def read_feed(path):
     return data
 
 
-def priced_result(data, now, cache, history, outbox=None):
+def priced_result(data, now, cache, history, outbox=None, archive=None):
     from .direct import attach_prices
     status = attach_prices(data, cache, history)
-    return calculate(data, now, status, outbox)
+    days = {}
+    result = calculate(data, now, status, outbox, days)
+    result["periods"] = periods(days, data["rows"], status["meter_end"], archive)
+    return result
+
+
+def periods(days, rows, end, archive=None):
+    """Sum current Amsterdam calendar periods, retaining closed days beyond the feed."""
+    from collections import Counter
+    from datetime import date
+
+    today = datetime.fromtimestamp(end-1, NL).date()
+    year = today.isoformat()[:4]
+    first = min(days)
+    # Rebuild the entire mutable window including any newly unpriced days.
+    retained = {k:v for k,v in (archive or {}).items() if k.startswith(year) and k < first}
+    for key, row in rows.items():
+        label = datetime.fromtimestamp(int(key), NL).date().isoformat()
+        if label < first or not label.startswith(year):
+            continue
+        record = days.setdefault(label, {})
+        record.setdefault("counts", Counter())[row["quality"]] += 1
+    current = {**retained, **{k:v for k,v in days.items() if k.startswith(year)}}
+    if archive is not None:
+        archive.clear()
+        archive.update({k:v for k,v in current.items() if v.get("complete")})
+    result = {}
+    for key, start in (("day", today), ("month", today.replace(day=1)),
+                       ("year", today.replace(day=1, month=1))):
+        labels = sorted(k for k in current if start.isoformat() <= k <= today.isoformat())
+        counts = Counter()
+        for label in labels:
+            counts.update(current[label]["counts"])
+        valid = [k for k in labels if "result" in current[k]]
+        sums = {field:sum(current[k][field] for k in valid) if valid else None
+                for field in ("result","trading","savings")}
+        result[key] = dict(**sums, counts=dict(counts), date=today.isoformat(),
+                           first=min(valid, default=None), last=max(valid, default=None),
+                           days=len(valid), expected=(today-start).days+1,
+                           reference=any(current[k]["reference"] for k in valid))
+    return result

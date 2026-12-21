@@ -148,7 +148,7 @@ The private input contains consecutive completed days, ordered cumulative batter
 
 Run from a disposable copy containing the code and prepared input with the Home Assistant test dependencies. `PYTHONPATH=. python3 tools/rehearse.py` registers the service locally, denies socket connections, checks cash and inventory conservation and recalculates with an opening price one cent higher. The validation script expects an additional day of observations after the price period. Use an isolated container without networking for the rehearsal. Run `python3 -m unittest discover -s tests -p test_offline.py` for synthetic checks. All data files must stay outside the repository.
 
-## Continuous local battery estimates (0.12.0b12)
+## Continuous local battery estimates (0.12.0b13)
 
 This optional HA Test setup adds a battery result sensor only when a matching private meter feed is present at startup. The sensor is separate from the provider comparison and Energy statistics. Enable or hide it with the card's `show_battery` option. Results through the latest closed quarter include trading, savings, remaining cost, modelled DC energy, measured SOC, estimated conversion efficiency, provisional price count and up to seven daily totals.
 
@@ -177,3 +177,18 @@ For history, run the admin action balans_energie.mijnbatterij_day with entry_id 
 The preview compares local and remote values in sync only. Repeat with the returned token and confirm enabled
 within ten minutes to submit one unchanged day. Unrecognized existing results are protected.
 Offline never contacts Mijnbatterij, including when confirming. No historical range is automatically imported.
+
+## Battery periods and price status
+
+With show_battery enabled, show_periods displays the battery result for the day, month and year.
+Select a period for its trading and savings split. show_quality controls the price breakdown.
+Both options default to true. Calendar dates follow Europe/Amsterdam and the last closed meter quarter.
+Partial totals count only calculated days, including the current partial day when available.
+Closed daily summaries are retained locally for the current year beyond the rolling meter window.
+Recalculation replaces summaries inside the window. No pre-installation totals are inferred.
+
+Each quarter is counted once. All required directions must have closed Balans prices to count as final.
+A published TenneT settlement is shown separately when no provisional price is required.
+Live Balans and Tenergy estimates remain provisional. Missing required prices take priority over other
+categories. Quarters with no priced battery flow are separate. The battery result remains indicative,
+distinct from provider savings versus a fixed contract. Existing Energy sensor IDs and statistics are unchanged.

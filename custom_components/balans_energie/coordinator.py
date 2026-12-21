@@ -329,6 +329,8 @@ class BatteryCoordinator(DataUpdateCoordinator):
         from .sharing import Sharing
         self.market = entry.runtime_data
         self.market.battery = self
+        self.totals_store = Store(hass, 1, "balans_energie.totals." + path.name[1:-8], private=True)
+        self.totals = None
         self.sharing = Sharing(hass, entry, path.name[1:-8])
         self.cache = None
         self.store = Store(hass, 1, f"{DOMAIN}.direct.{path.name[1:-8]}", private=True)
@@ -437,9 +439,15 @@ class BatteryCoordinator(DataUpdateCoordinator):
             now = dt_util.utcnow().timestamp()
             data = await self.hass.async_add_executor_job(read_feed, self.path)
             await self._sync(data, now)
+            if self.totals is None:
+                self.totals = await self.totals_store.async_load() or {}
+            totals = self.totals.copy()
             jobs = {} if self.sharing.mode in ("offline", "sync") else None
             result = await self.hass.async_add_executor_job(
-                priced_result, data, now, self.cache, self.market._history or {}, jobs)
+                priced_result, data, now, self.cache, self.market._history or {}, jobs, totals)
+            if totals != self.totals:
+                self.totals = totals
+                self.totals_store.async_delay_save(lambda: self.totals, 5)
             sharing = self.sharing
             result.update(sharing.prepare(jobs))
             if sharing.mode == "sync" and (not sharing.task or sharing.task.done()):
