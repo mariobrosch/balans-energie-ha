@@ -54,6 +54,13 @@ class MarketTests(unittest.TestCase):
             data["afrrDiscovery"][0].update(change)
             self.assertFalse(evaluate(data)["estimates"])
 
+    def test_discovery_before_price_row(self):
+        data = sample(["export"])
+        data["prices"] = [{"start": START-900000, "end": START}]
+        result = evaluate(data)
+        self.assertEqual(result["market_mode"], "afrr_export")
+        self.assertEqual(result["raw"], {})
+
     def test_unordered_and_expired(self):
         data = sample(["export"])
         data["prices"].append({"start": START-900000, "end": START, "values": {"afrr_import": 1}})

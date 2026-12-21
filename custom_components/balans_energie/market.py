@@ -27,8 +27,8 @@ def observations(payload):
             seen = set()
             for row in rows:
                 start = row["start"]
-                if start not in result:
-                    continue
+                # Discovery can precede the first price row after a boundary.
+                result.setdefault(start, {})
                 directions = row.get("directions")
                 until = row.get("observedUntil")
                 if start in seen:
