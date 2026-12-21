@@ -170,6 +170,10 @@
           "description": "Date, opening stock, efficiencies and intervals as described in README."
         }
       }
+    },
+    "preview_history": {
+      "name": "Replay local battery history",
+      "description": "Calculate battery results and simulate Mijnbatterij from the local history file. No data is sent."
     }
   }
 }

@@ -170,6 +170,10 @@
           "description": "Datum, beginvoorraad, rendementen en kwartieren volgens README."
         }
       }
+    },
+    "preview_history": {
+      "name": "Historie lokaal doorrekenen",
+      "description": "Bereken batterijresultaten en simuleer Mijnbatterij met het lokale historische invoerbestand. Er wordt niets verzonden."
     }
   }
 }

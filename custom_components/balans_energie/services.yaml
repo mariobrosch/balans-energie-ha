@@ -10,3 +10,4 @@ preview_day:
       required: true
       selector:
         object:
+preview_history: {}

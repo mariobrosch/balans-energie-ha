@@ -26,6 +26,9 @@ async def async_setup(hass: "HomeAssistant", config: dict) -> bool:
     from homeassistant.helpers.service import async_register_admin_service
 
     from .finance import preview
+    from .offline import register_replay
+
+    register_replay(hass)
 
     async def preview_day(call):
         try:
