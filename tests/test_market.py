@@ -81,3 +81,22 @@ class MarketTests(unittest.TestCase):
             data = {"prices": [{"start": t*1000, "end": t*1000+900000} for t in starts]}
             self.assertEqual(len(parse_snapshot(data)), count)
             self.assertEqual(len(observations(data)[1]), count)
+
+    def test_closed_discovery_revision(self):
+        from custom_components.balans_energie.market import archive, archive_summary
+        data = sample(["export"])
+        end = START + 900000
+        now = NOW + timedelta(hours=1)
+        self.assertFalse(archive({}, observations(data), now))
+        data["generatedAt"] = end
+        data["afrrDiscovery"][0]["observedUntil"] = end
+        first = observations(data)
+        history = archive({}, first, now)
+        self.assertEqual(archive_summary(history)["afrr_quarters"], 1)
+        data["generatedAt"] += 1
+        data["afrrDiscovery"][0]["directions"] = []
+        changed = archive(history, observations(data), now)
+        self.assertEqual(changed[str(START)]["revisions"], 1)
+        self.assertEqual(archive_summary(changed)["afrr_quarters"], 0)
+        self.assertEqual(archive(changed, first, now), changed)
+        self.assertFalse(archive(changed, first, now + timedelta(days=91)))

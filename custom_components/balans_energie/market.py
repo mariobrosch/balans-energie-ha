@@ -85,3 +85,40 @@ def select(snapshot, now, minutes, spot):
     return {"market_mode": mode, "signals": flags, "estimates": estimates,
             "raw": {k: row[k] for k in RAW if k in row},
             "generated": generated, "observed_until": until if observed else None}
+
+
+def archive(previous, snapshot, now):
+    """Reconcile closed discovery observations for 90 days, keyed by UTC start."""
+    generated, rows = snapshot
+    ms = int(now.timestamp() * 1000)
+    cutoff = ms - 90 * 86400000
+    result = {k: v for k, v in previous.items() if cutoff <= int(k) < ms}
+    if generated is None or generated > ms:
+        return result
+    for start, row in rows.items():
+        end = start + QUARTER
+        if start < cutoff or end > generated or "discovery" not in row:
+            continue
+        directions, complete, until = row["discovery"]
+        if not complete or until < end:
+            continue
+        key = str(start)
+        old = result.get(key)
+        if old and old["as_of"] >= generated:
+            continue
+        evidence = {
+            "directions": sorted(set(directions)),
+            "plans": row.get("plans"),
+            "prices": {k: str(row[k]) for k in RAW if k in row},
+        }
+        if old and old["evidence"] == evidence:
+            continue
+        result[key] = {"as_of": generated, "evidence": evidence,
+                       "revisions": old["revisions"] + 1 if old else 0}
+    return result
+
+
+def archive_summary(history):
+    active = [int(k) for k, v in history.items() if v["evidence"]["directions"]]
+    return {"covered_quarters": len(history), "afrr_quarters": len(active),
+            "latest_afrr_ms": max(active, default=None)}

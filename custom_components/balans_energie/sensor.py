@@ -124,6 +124,8 @@ class BalansPriceSensor(BalansEntity, SensorEntity):
                 return attrs
             if key in ("market_mode", "raw_export"):
                 attrs.update(values.get("signals", {}))
+                attrs.update({k: values.get(k) for k in
+                              ("covered_quarters", "afrr_quarters", "latest_afrr_ms")})
                 attrs.update(raw={k: str(v) for k, v in values.get("raw", {}).items()},
                              unit_verified=False, generated_ms=values.get("generated"),
                              observed_until_ms=values.get("observed_until"))

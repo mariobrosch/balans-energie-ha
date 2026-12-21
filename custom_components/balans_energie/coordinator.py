@@ -2,11 +2,13 @@
 import asyncio
 from datetime import timedelta
 import logging
+from hashlib import sha256
 
 from aiohttp import ClientError
 from homeassistant.core import callback
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.event import async_track_point_in_utc_time
-from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from homeassistant.util import dt as dt_util
@@ -35,6 +37,29 @@ class BalansEnergieCoordinator(DataUpdateCoordinator):
         self._next_market = 0.0
         self._spot = {}
         self._next_spot = 0.0
+        self._store = None
+        self._scope = None
+        self._history = None
+
+    async def _record_market(self, now):
+        snapshot = self.client.market_snapshot
+        if not isinstance(snapshot, tuple) or not snapshot[0]:
+            return
+        installation = self.client.installation
+        if not installation:
+            return
+        scope = sha256(installation.encode()).hexdigest()[:16]
+        if self._scope != scope:
+            key = f"{DOMAIN}.market.{self.config_entry.entry_id}.{scope}"
+            store = Store(self.hass, 1, key, private=True)
+            self._history = None
+            self._history = await store.async_load() or {}
+            self._scope, self._store = scope, store
+        updated = market_model.archive(self._history, snapshot, now)
+        if updated != self._history:
+            self._history = updated
+            self._store.async_delay_save(lambda: updated, 10)
+
 
     async def _refresh_spot(self):
         from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -93,6 +118,10 @@ class BalansEnergieCoordinator(DataUpdateCoordinator):
         try:
             prices = await self.client.async_get_prices()
             now = dt_util.utcnow()
+            try:
+                await self._record_market(now)
+            except (OSError, ValueError, TypeError, KeyError, HomeAssistantError):
+                _LOGGER.warning("Market history unavailable")
             self._select(prices, now)
             self.values["last_update"] = now
             self._failures = 0
@@ -122,6 +151,7 @@ class BalansEnergieCoordinator(DataUpdateCoordinator):
         self.values = dashboard_values(prices, now, self.values.get("latest"))
         self.values.update(combined(self.values, self._market, now))
         epex.select(self.values, self._spot, now, self.config_entry.data)
+        self.values.update(market_model.archive_summary(self._history or {}))
         snapshot = self.client.market_snapshot
         if isinstance(snapshot, tuple):
             self.values.update(market_model.select(snapshot, now, self._market, self.values["epex_price"]))
