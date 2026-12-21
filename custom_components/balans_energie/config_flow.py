@@ -5,6 +5,9 @@ from aiohttp import ClientError
 import voluptuous as vol
 
 from homeassistant import config_entries
+from homeassistant.core import callback
+from homeassistant.util import dt as dt_util
+from .history import NL
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, TextSelectorType
 
@@ -18,6 +21,11 @@ from .prices import PriceError
 
 class BalansEnergieConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     VERSION = 1
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry):
+        return SharingOptions()
 
     async def async_step_user(self, user_input=None):
         return await self._credentials("user", user_input)
@@ -115,3 +123,40 @@ class BalansEnergieConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if step == "user":
             fields[vol.Optional("installation")] = str
         return self.async_show_form(step_id=step, data_schema=vol.Schema(fields), errors=errors)
+
+
+class SharingOptions(config_entries.OptionsFlowWithReload):
+    """No requests or key validation against an external service during setup."""
+
+    async def async_step_init(self, user_input=None):
+        old = self.config_entry.options
+        errors = {}
+        if user_input is not None:
+            data = dict(user_input)
+            key = data.pop("api_key", "").strip() or old.get("api_key", "")
+            consent = data.pop("confirm", False)
+            if data["mb_mode"] == "sync":
+                if not consent:
+                    errors["confirm"] = "consent"
+                if not re.fullmatch(r"[!-~]{1,2048}", key):
+                    errors["api_key"] = "key_required"
+                if self.hass.config_entries.async_entries("be_mijnbatterij"):
+                    errors["base"] = "other_writer"
+                data["api_key"] = key
+                data["mb_installation"] = self.config_entry.data.get("installation")
+                if not data["mb_installation"]:
+                    errors["base"] = "no_installation"
+                today = dt_util.utcnow().astimezone(NL).date().isoformat()
+                data["mb_since"] = (old.get("mb_since", today) if old.get("api_key") == key
+                                    and old.get("automatic") and old.get("mb_installation") ==
+                                    data["mb_installation"] else today)
+            if not errors:
+                return self.async_create_entry(title="", data=data)
+        return self.async_show_form(step_id="init", errors=errors, data_schema=vol.Schema({
+            vol.Required("mb_mode", default=old.get("mb_mode", "off")):
+                vol.In(["off", "offline", "sync"]),
+            vol.Optional("api_key"): TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD)),
+            vol.Required("automatic", default=old.get("automatic", False)): bool,
+            vol.Required("corrections", default=old.get("corrections", False)): bool,
+            vol.Required("confirm", default=False): bool,
+        }))

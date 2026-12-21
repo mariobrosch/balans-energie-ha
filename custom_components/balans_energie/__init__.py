@@ -29,6 +29,8 @@ async def async_setup(hass: "HomeAssistant", config: dict) -> bool:
     from .offline import register_replay
 
     register_replay(hass)
+    from .sharing import register_history
+    register_history(hass)
 
     async def preview_day(call):
         try:

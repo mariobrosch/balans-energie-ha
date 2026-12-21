@@ -177,6 +177,45 @@
     "preview_history": {
       "name": "Historie lokaal doorrekenen",
       "description": "Bereken batterijresultaten en simuleer Mijnbatterij met het lokale historische invoerbestand. Er wordt niets verzonden."
+    },
+    "mijnbatterij_day": {
+      "name": "Mijnbatterij-dag controleren of delen",
+      "description": "Bekijk eerst de verschillen. Alleen in sync wordt de dag opgevraagd. Herhaal binnen tien minuten met token en bevestiging voor verzending. Andere schrijvers blijven beschermd.",
+      "fields": {
+        "entry_id": {
+          "name": "Installatie"
+        },
+        "date": {
+          "name": "Datum"
+        },
+        "token": {
+          "name": "Token uit voorvertoning"
+        },
+        "confirm": {
+          "name": "Deze dag verzenden"
+        }
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Mijnbatterij",
+        "description": "off = uit · offline = lokale proef zonder netwerk · sync = delen met Mijnbatterij. Alleen sync deelt resultaat, besparing, laadstatus, batterij- en netenergie per kwartier. Resultaten kunnen publiek zichtbaar zijn. Stop andere verzenders eerst. Laat de sleutel leeg om hem bij sync te behouden. Uit of proef wist de sleutel. Een ingestelde meetfeed is vereist.",
+        "data": {
+          "mb_mode": "Stand",
+          "api_key": "API-sleutel",
+          "automatic": "Live en afgesloten dagen automatisch sturen",
+          "corrections": "Eigen dagresultaten bij betere prijzen corrigeren",
+          "confirm": "Ik geef toestemming om gegevens te delen en heb andere verzenders gestopt"
+        }
+      }
+    },
+    "error": {
+      "consent": "Bevestig het delen.",
+      "key_required": "Vul een API-sleutel in.",
+      "other_writer": "Er is al een BE Mijnbatterij-integratie.",
+      "no_installation": "Kies eerst een installatie."
     }
   }
 }

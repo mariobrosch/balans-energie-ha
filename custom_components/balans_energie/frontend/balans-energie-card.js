@@ -147,7 +147,11 @@ function batteryView(data) {
     <small>Meetdekking ${percent(a.coverage)} · ${number(a.estimated,0)} van ${number(a.quarters,0)} kwartieren met voorlopige prijs</small>
     <small>Gemeten lading · ${number(a.observed_soc,0)}% · voorraad geschat</small>
     ${a.reference ? "<small>Rekenvoorbeeld met historische tariefcomponenten</small>" : ""}
-    <small>Mijnbatterij · lokale proef, geen verzending</small>
+    <small>Mijnbatterij · ${a.mijnbatterij === "offline" ? "lokale proef, geen verzending" :
+      a.mijnbatterij === "sync" ? "synchronisatie" : "uit, geen verzending"}</small>
+    ${a.mijnbatterij === "sync" ? `<small>${a.last_error ? "Controleer de synchronisatiefout in de sensor" :
+      a.last_upload ? "Laatst verzonden " + new Date(a.last_upload).toLocaleString("nl-NL") :
+      "Nog niets verzonden"}</small>` : ""}
   </section>`;
 }
 

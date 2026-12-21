@@ -11,3 +11,21 @@ preview_day:
       selector:
         object:
 preview_history: {}
+mijnbatterij_day:
+  fields:
+    entry_id:
+      required: true
+      selector:
+        config_entry:
+          integration: balans_energie
+    date:
+      required: true
+      selector:
+        date:
+    token:
+      selector:
+        text:
+    confirm:
+      default: false
+      selector:
+        boolean:

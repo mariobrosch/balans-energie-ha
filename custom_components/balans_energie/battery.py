@@ -7,7 +7,7 @@ from statistics import median
 
 from .finance import Flow, Stock, account
 from .history import NL, ZERO, _amount, capacity, day_bounds
-from .mijnbatterij import drafts, simulate
+from .mijnbatterij import drafts
 
 
 def fit(rows, start, end):
@@ -69,7 +69,7 @@ def opening(rows, anchor, terms, eta, full):
     return Stock(energy_at_start, energy_at_start*expense/energy/eta)
 
 
-def calculate(data, now, status=None):
+def calculate(data, now, status=None, outbox=None):
     rows = {int(k):v for k,v in data["rows"].items()}
     anchor = max(data["anchor"], day_bounds(
         (datetime.fromtimestamp(min(rows), NL).date()+timedelta(days=2)).isoformat())[0])
@@ -91,7 +91,6 @@ def calculate(data, now, status=None):
     stock = initial
     remaining = Decimal(1)
     daily = []
-    simulated = {}
     t = anchor
     while t < end:
         label = datetime.fromtimestamp(t, NL).date().isoformat()
@@ -150,9 +149,10 @@ def calculate(data, now, status=None):
                    observed_soc=soc, correction=float(delta), cost=float(stock.cost),
                    stock=float(stock.energy), complete=stop==midnight)
         daily.append(day)
-        messages = drafts(label, dict(day, intervals=intervals), partial=stop != midnight)
-        for path, body in messages.items():
-            simulate(simulated, path, body, day["coverage"])
+        if outbox is not None:
+            messages = drafts(label, dict(day, intervals=intervals), partial=stop != midnight)
+            path = "/api/live" if stop != midnight else "/api/results/daily"
+            outbox[label] = (path, messages[path], day["coverage"], estimated, reference)
         t = stop
     day = daily[-1]
     return {**day, **(status or {}), "stamp":end, "through":datetime.fromtimestamp(end, NL).isoformat(),
@@ -162,7 +162,7 @@ def calculate(data, now, status=None):
             "eta_in":eta_in, "eta_out":eta_out, "cycle":eta_in*eta_out*float(ratio),
             "capacity":full_out, "opening_kwh":float(initial.energy),
             "opening_cost":float(initial.cost), "opening_share":float(remaining),
-            "simulated":len(simulated), "uploaded":False, "quality":"indicative"}
+            "simulated":0, "uploaded":False, "quality":"indicative"}
 
 
 def read_feed(path):
@@ -178,7 +178,7 @@ def read_feed(path):
     return data
 
 
-def priced_result(data, now, cache, history):
+def priced_result(data, now, cache, history, outbox=None):
     from .direct import attach_prices
     status = attach_prices(data, cache, history)
-    return calculate(data, now, status)
+    return calculate(data, now, status, outbox)

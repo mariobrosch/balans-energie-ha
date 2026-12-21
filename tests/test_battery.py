@@ -38,7 +38,7 @@ class BatteryTests(unittest.TestCase):
         self.assertAlmostEqual(result["eta_out"], .9)
         self.assertAlmostEqual(result["opening_kwh"], 24)
         self.assertEqual(result["quarters"], 2)
-        self.assertEqual(result["simulated"], 7)
+        self.assertEqual(result["simulated"], 0)
         self.assertFalse(result["uploaded"])
         self.assertAlmostEqual(result["previous"]["result"], 8.64*.2-12*.1)
         self.assertEqual(result, calculate(json.loads(json.dumps(data)), now))

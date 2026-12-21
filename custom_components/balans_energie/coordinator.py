@@ -326,7 +326,10 @@ class BatteryCoordinator(DataUpdateCoordinator):
                          update_interval=timedelta(minutes=3))
         self.path = path
         self.results = results
+        from .sharing import Sharing
         self.market = entry.runtime_data
+        self.market.battery = self
+        self.sharing = Sharing(hass, entry, path.name[1:-8])
         self.cache = None
         self.store = Store(hass, 1, f"{DOMAIN}.direct.{path.name[1:-8]}", private=True)
         self._pause = {}
@@ -434,8 +437,21 @@ class BatteryCoordinator(DataUpdateCoordinator):
             now = dt_util.utcnow().timestamp()
             data = await self.hass.async_add_executor_job(read_feed, self.path)
             await self._sync(data, now)
-            return await self.hass.async_add_executor_job(
-                priced_result, data, now, self.cache, self.market._history or {})
+            jobs = {} if self.sharing.mode in ("offline", "sync") else None
+            result = await self.hass.async_add_executor_job(
+                priced_result, data, now, self.cache, self.market._history or {}, jobs)
+            sharing = self.sharing
+            result.update(sharing.prepare(jobs))
+            if sharing.mode == "sync" and (not sharing.task or sharing.task.done()):
+                sharing.task = self.config_entry.async_create_background_task(
+                    self.hass, self._publish(), "Mijnbatterij sync", eager_start=False)
+            return result
         except (ValueError, KeyError, TypeError, ArithmeticError, OSError, EOFError,
                 AttributeError, IndexError):
             raise UpdateFailed("Direct battery prices or measurements incomplete") from None
+
+    async def _publish(self):
+        await self.sharing.run()
+        if self.data:
+            self.data.update(self.sharing.status)
+            self.async_update_listeners()

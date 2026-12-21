@@ -177,6 +177,45 @@
     "preview_history": {
       "name": "Replay local battery history",
       "description": "Calculate battery results and simulate Mijnbatterij from the local history file. No data is sent."
+    },
+    "mijnbatterij_day": {
+      "name": "Preview or share a Mijnbatterij day",
+      "description": "Check differences first. Only sync reads the remote day. Repeat within ten minutes with token and confirmation to share. Other writers are protected.",
+      "fields": {
+        "entry_id": {
+          "name": "Entry"
+        },
+        "date": {
+          "name": "Date"
+        },
+        "token": {
+          "name": "Preview token"
+        },
+        "confirm": {
+          "name": "Send this day"
+        }
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Mijnbatterij",
+        "description": "off = disabled · offline = local preview without network · sync = share with Mijnbatterij. Only sync shares result, savings, SOC and quarter-hour battery and grid energy. Results may be public. Stop other writers first. Leave the key blank to retain it in sync. Other modes clear it. A configured meter feed is required.",
+        "data": {
+          "mb_mode": "Mode",
+          "api_key": "API key",
+          "automatic": "Automatically send live and closed days",
+          "corrections": "Correct own daily results when prices improve",
+          "confirm": "I consent to sharing and have stopped other writers"
+        }
+      }
+    },
+    "error": {
+      "consent": "Confirm sharing.",
+      "key_required": "Enter an API key.",
+      "other_writer": "BE Mijnbatterij is already configured.",
+      "no_installation": "Select an installation first."
     }
   }
 }
