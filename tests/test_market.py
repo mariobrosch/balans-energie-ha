@@ -82,6 +82,27 @@ class MarketTests(unittest.TestCase):
             self.assertEqual(len(parse_snapshot(data)), count)
             self.assertEqual(len(observations(data)[1]), count)
 
+    def test_capture_before_close(self):
+        import json
+        from custom_components.balans_energie.market import archive, archive_summary
+        data = sample(fields={"onbalans_import": Decimal("-0.05")})
+        data.pop("afrrDiscovery")
+        history = archive({}, observations(data), NOW)
+        self.assertEqual(archive_summary(history)["covered_quarters"], 0)
+        self.assertTrue(history[str(START)]["pending"])
+        data = sample(fields={"onbalans_export": 0})
+        data["generatedAt"] = START + 900000
+        data["afrrDiscovery"][0]["observedUntil"] = data["generatedAt"]
+        now = NOW + timedelta(hours=1)
+        history = archive(json.loads(json.dumps(history)), observations(data), now)
+        self.assertEqual(archive_summary(history)["covered_quarters"], 1)
+        row = history[str(START)]["evidence"]
+        self.assertEqual(row["prices"], {"onbalans_import": "-0.05", "onbalans_export": "0"})
+        data["generatedAt"] += 1
+        data["prices"][0]["values"] = {"onbalans_import": Decimal("0.12")}
+        changed = archive(history, observations(data), now)
+        self.assertEqual(changed[str(START)]["evidence"]["prices"]["onbalans_import"], "0.12")
+
     def test_closed_discovery_revision(self):
         from custom_components.balans_energie.market import archive, archive_summary
         data = sample(["export"])

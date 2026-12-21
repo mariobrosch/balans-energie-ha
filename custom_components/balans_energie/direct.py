@@ -85,7 +85,11 @@ def attach_prices(data, cache, history):
         t = int(key)
         label = datetime.fromtimestamp(t, NL).date().isoformat()
         day = cache.get(label, {})
-        evidence = history.get(str(t*1000), {}).get("evidence", {})
+        record = history.get(str(t*1000), {})
+        evidence = record.get("evidence", {})
+        if record.get("pending"):
+            # Retain known plans but wait for activation evidence before using live quotes.
+            evidence = {**evidence, "prices": {}}
         pair, sources = choose(day.get("Balans", {}).get(key), day.get("TenneT", {}).get(key), evidence)
         required = set()
         for side, energy, share in row["runs"]:

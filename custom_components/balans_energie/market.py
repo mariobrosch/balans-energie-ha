@@ -3,7 +3,7 @@ from decimal import Decimal
 
 DIRECTIONS = ("import", "export")
 RAW = ("onbalans_import", "onbalans_export", "afrr_import", "afrr_export", "day_ahead_import",
-       "day_ahead_export", "day_ahead_afrr_import")
+       "day_ahead_export", "day_ahead_afrr_import", "day_ahead_afrr_export")
 QUARTER = 900_000
 
 
@@ -12,10 +12,10 @@ def observations(payload):
     result = {}
     for row in payload["prices"]:
         fields = row.get("values") or {}
-        result[row["start"]] = {
+        result.setdefault(row["start"], {}).update({
             k: Decimal(fields[k]) for k in RAW
             if type(fields.get(k)) in (int, Decimal) and Decimal(fields[k]).is_finite()
-        }
+        })
     for key in ("afrrDiscovery", "dayAheadPlans"):
         rows = payload.get(key)
         if not isinstance(rows, list) or any(
@@ -88,43 +88,43 @@ def select(snapshot, now, minutes, spot):
 
 
 def archive(previous, snapshot, now):
-    """Reconcile closed discovery observations for 90 days, keyed by UTC start."""
+    """Keep quotes independently of closed activation evidence for 90 days."""
     generated, rows = snapshot
     ms = int(now.timestamp() * 1000)
     cutoff = ms - 90 * 86400000
-    result = {k: v for k, v in previous.items() if cutoff <= int(k) < ms}
-    if generated is None or generated > ms:
+    result = {k: v for k, v in previous.items() if cutoff <= int(k) <= ms + 2 * 86400000}
+    if type(generated) is not int or generated > ms:
         return result
     for start, row in rows.items():
-        end = start + QUARTER
-        if start < cutoff or end > generated or "discovery" not in row:
-            continue
-        directions, complete, until = row["discovery"]
-        if not complete or until < end:
+        if not cutoff <= start <= ms + 2 * 86400000:
             continue
         key = str(start)
         old = result.get(key)
-        if old and old["as_of"] >= generated:
+        if old and old["as_of"] > generated:
             continue
+        prior = old["evidence"] if old else {}
+        prices = {**prior.get("prices", {}), **{k: str(row[k]) for k in RAW if k in row}}
+        directions, complete, until = row.get("discovery", ([], False, 0))
+        closed = complete and start + QUARTER <= min(generated, until)
+        if not closed and not prices:
+            continue
+        pending = not closed and (not old or old.get("pending", False))
         evidence = {
-            "directions": sorted(set(directions)),
-            "plans": row.get("plans"),
-            "prices": {k: str(row[k]) for k in RAW if k in row},
+            "directions": sorted(set(directions)) if closed else prior.get("directions", []),
+            "plans": row.get("plans", prior.get("plans")),
+            "prices": prices,
         }
-        # Discovery can outlast the price window. Preserve same-quarter quotes.
-        if old:
-            prior = old["evidence"]
-            evidence["prices"] = {**prior["prices"], **evidence["prices"]}
-            if evidence["plans"] is None:
-                evidence["plans"] = prior["plans"]
-        if old and old["evidence"] == evidence:
+        if old and prior == evidence and old.get("pending", False) == pending:
             continue
         result[key] = {"as_of": generated, "evidence": evidence,
                        "revisions": old["revisions"] + 1 if old else 0}
+        if pending:
+            result[key]["pending"] = True
     return result
 
 
 def archive_summary(history):
+    history = {k: v for k, v in history.items() if not v.get("pending")}
     active = [int(k) for k, v in history.items() if v["evidence"]["directions"]]
     return {"covered_quarters": len(history), "afrr_quarters": len(active),
             "latest_afrr_ms": max(active, default=None)}
