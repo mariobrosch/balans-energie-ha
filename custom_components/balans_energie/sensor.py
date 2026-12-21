@@ -1,4 +1,5 @@
 """Dashboard sensors."""
+from decimal import Decimal
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorEntityDescription
 from homeassistant.const import EntityCategory, UnitOfTime
 from homeassistant.util import dt as dt_util
@@ -90,7 +91,9 @@ class ProviderSensor(BalansEntity, SensorEntity):
     @property
     def extra_state_attributes(self):
         key = self.entity_description.key
-        return {**(self.coordinator.data or {}).get(key, {}), "balans_key": key,
+        row = (self.coordinator.data or {}).get(key, {})
+        return {**{k: float(v) if isinstance(v, Decimal) else v for k, v in row.items()},
+                "balans_key": key,
                 "balans_entry": self.coordinator.config_entry.entry_id,
                 "source": "Balans", "comparison": "fixed", "include_vat": True,
                 "include_delivery_cost": True, "quality": "provider_reported"}

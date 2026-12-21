@@ -83,6 +83,10 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
             await setup_sensors(self.hass, entry, sensors.extend)
             await setup_binary(self.hass, entry, binary.extend)
             self.assertEqual(len(sensors), 28)
+            import json
+            sensors[-1].coordinator.data = {"provider_day": {"savings_vs_fixed_eur": Decimal("-0.55")}}
+            self.assertEqual(sensors[-3].native_value, Decimal("-0.55"))
+            json.dumps(sensors[-3].extra_state_attributes)
             self.assertEqual(public.get.call_count, 2)
             self.assertGreater(coordinator._next_market - self.hass.loop.time(), 590)
             self.assertEqual(sensors[13].native_value, Decimal("0.09111"))
