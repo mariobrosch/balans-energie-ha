@@ -14,7 +14,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from homeassistant.util import dt as dt_util
 
 from . import epex, market as market_model
-from .tenergy import URL, combined, market
+from .tenergy import URL, combined, market, activations, quarter_estimates
 from .dashboard import dashboard_values
 from .meters import readings
 from .const import DOMAIN
@@ -35,6 +35,7 @@ class BalansEnergieCoordinator(DataUpdateCoordinator):
         self._compare_after = 0.0
         self.values = {}
         self._market = ({}, {})
+        self._signals = {}
         self._next_market = 0.0
         self._spot = {}
         self._next_spot = 0.0
@@ -107,6 +108,9 @@ class BalansEnergieCoordinator(DataUpdateCoordinator):
                     return
                 html = await response.text(encoding="utf-8-sig")
             self._market = await self.hass.async_add_executor_job(market, html)
+            now = int(dt_util.utcnow().timestamp())
+            self._signals = {t:v for t,v in self._signals.items() if t >= now-86400}
+            self._signals.update(await self.hass.async_add_executor_job(activations, html, now))
         except (ClientError, OSError, TimeoutError, ValueError, TypeError,
                 KeyError, AttributeError, ArithmeticError):
             _LOGGER.debug("Tenergy unavailable, retaining cached minutes")
@@ -356,6 +360,18 @@ class BatteryCoordinator(DataUpdateCoordinator):
         if (today-start).days > 94 or start > today:
             raise ValueError("Invalid meter window")
         self.cache = {k:v for k,v in self.cache.items() if k >= start.isoformat()}
+        changed = False
+        for q, pair, quality in quarter_estimates(self.market._market, self.market._signals, now):
+            date = datetime.fromtimestamp(q, NL).date()
+            if date < anchor:
+                continue
+            day = self.cache.setdefault(date.isoformat(), {})
+            quotes = day.setdefault("Tenergy", {})
+            ranks = day.setdefault("Tenergy_quality", {})
+            key = str(q)
+            if quality >= ranks.get(key, []) and (quotes.get(key) != pair or ranks.get(key) != quality):
+                quotes[key], ranks[key] = pair, quality
+                changed = True
         latest = self.results.latest_prices
         if latest:
             label, provider, public, checked = latest
@@ -409,7 +425,7 @@ class BatteryCoordinator(DataUpdateCoordinator):
                             continue
                     day.update({source:table, source+"_checked":now,
                                 source+"_due":now+(21600 if age <= 7 else 604800)})
-        if requests or latest:
+        if requests or latest or changed:
             self.store.async_delay_save(lambda: self.cache, 5)
 
     async def _async_update_data(self):

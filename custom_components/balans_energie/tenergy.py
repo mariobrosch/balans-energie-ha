@@ -83,3 +83,53 @@ def combined(values, series, now):
         "selected_start": start.isoformat(), "feed_at": current.get("feed_at"),
         "take_at": current.get("take_at") if source == "Tenergy" else None,
     }
+
+
+def activations(html, now):
+    """Match the recent Dutch activation table to unambiguous UTC minutes."""
+    from .history import NL
+
+    times = {}
+    for minute in range(now // 60 * 60, now - 5400, -60):
+        label = datetime.fromtimestamp(minute, NL).strftime("%H:%M")
+        times[label] = None if label in times else minute
+    result = {}
+    for table in re.findall(r"<table\b[^>]*>(.*?)</table>", html, re.I | re.S):
+        if not re.search(r"Opregelen.*Afregelen.*Noodvermogen", table, re.I | re.S):
+            continue
+        for row in re.findall(r"<tr\b[^>]*>(.*?)</tr>", table, re.I | re.S):
+            cells = [re.sub("<[^>]+>", "", s).strip() for s in
+                     re.findall(r"<td\b[^>]*>(.*?)</td>", row, re.I | re.S)]
+            if len(cells) < 9 or times.get(cells[2]) is None:
+                continue
+            if not all(re.fullmatch(r"-?[0-9.]+(?:,[0-9]+)?", v) and v.replace(".", "").strip("-")
+                       for v in cells[3:7]):
+                continue
+            up, down, reserve_up, reserve_down = [
+                Decimal(v.replace(".", "").replace(",", ".")) > 0 for v in cells[3:7]]
+            result[times[cells[2]]] = (up or reserve_up, down or reserve_down)
+    return result
+
+
+def quarter_estimates(series, signals, now):
+    """Return closed quarter estimates, with the last common minute as fallback."""
+    buy, sell = series
+    groups = {}
+    for t in sorted(buy.keys() & sell.keys()):
+        q = t - t % 900
+        if q + 900 <= now and q >= now - 3*86400:
+            groups.setdefault(q, []).append(t)
+    for q, minutes in groups.items():
+        last = minutes[-1]
+        pair = buy[last], sell[last]
+        observed = [t for t in minutes if t in signals]
+        regulated = len(observed) >= 10
+        if regulated:
+            up = [t for t in observed if signals[t][0]]
+            down = [t for t in observed if signals[t][1]]
+            if up and down:
+                pair = max(buy[t] for t in minutes), min(sell[t] for t in minutes)
+            elif up or down:
+                value = (max if up else min)(line[t] for line in series for t in (up or down))
+                pair = value, value
+        yield q, [float(v) for v in pair], [last == q+840, regulated, last]

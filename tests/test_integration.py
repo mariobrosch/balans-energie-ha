@@ -25,6 +25,7 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         start, end = day_bounds("2026-12-21")
         data = {"anchor": start, "rows": {str(start): {}}}
         obj = MagicMock()
+        obj.market._market = ({}, {})
         obj.cache, obj._pause, obj.results.latest_prices = {}, {}, None
         obj._fetch = AsyncMock(side_effect=[ValueError(), {str(start): [0, -0.02]},
                                            {str(start+900): [0.1, 0.2]}])
@@ -39,6 +40,7 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
         start, end = day_bounds("2026-12-21")
         data = {"anchor": start, "rows": {str(start): {}}}
         obj = MagicMock()
+        obj.market._market = ({}, {})
         obj.cache = {day: {"TenneT_due": end+5000} for day in ("2026-12-21","2026-12-22")}
         obj._pause, obj.results.latest_prices = {}, None
         obj.results._retry_at = obj.market._retry_at = 0

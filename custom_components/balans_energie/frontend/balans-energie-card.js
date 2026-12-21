@@ -129,6 +129,7 @@ function batteryView(data) {
   const days = Array.isArray(a.history) ? a.history.slice(-7) : [];
   return `<section class="summary battery">
     <h3>Batterijresultaat · indicatief</h3>
+    ${a.price_sources?.Tenergy ? "<small>Inclusief voorlopige onbalansprijzen van Tenergy</small>" : ""}
     ${waiting ? `<small>Actueel resultaat onbekend · voor ${number(a.missing_quarters,0)} kwartieren ontbreken prijzen</small>` : ""}
     <div class="detail"><span>${waiting ? "Laatst berekend · " : ""}${label(a.date)}${a.complete ? "" : " tot "+clock.format(stamp)}</span>
       <strong>${money(last)}</strong></div>

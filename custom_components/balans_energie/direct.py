@@ -50,7 +50,7 @@ def provider_day(payload, label):
     return result
 
 
-def choose(provider, settlement, evidence):
+def choose(provider, settlement, evidence, indicative=None):
     """Never use a generic price for a known plan or activation."""
     pair, sources = [], []
     raw = evidence.get("prices", {})
@@ -68,6 +68,8 @@ def choose(provider, settlement, evidence):
             value, source = settlement[i], "TenneT"
         else:
             value, source = raw.get("onbalans_"+side), "Balans-live"
+            if value is None and indicative and evidence and evidence.get("plans") is not None:
+                value, source = indicative[i], "Tenergy"
         if value is not None:
             value = float(value)
             if not isfinite(value):
@@ -90,7 +92,8 @@ def attach_prices(data, cache, history):
         if record.get("pending"):
             # Retain known plans but wait for activation evidence before using live quotes.
             evidence = {**evidence, "prices": {}}
-        pair, sources = choose(day.get("Balans", {}).get(key), day.get("TenneT", {}).get(key), evidence)
+        pair, sources = choose(day.get("Balans", {}).get(key), day.get("TenneT", {}).get(key),
+                               evidence, None if record.get("pending") else day.get("Tenergy", {}).get(key))
         required = set()
         for side, energy, share in row["runs"]:
             if share > 0:

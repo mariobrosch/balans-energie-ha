@@ -114,7 +114,7 @@ class BatterySensor(BalansEntity, SensorEntity):
         data = self.coordinator.data if self.coordinator.last_update_success else {}
         return {**(data or {}), "balans_key": "battery_result",
                 "balans_entry": self.coordinator.config_entry.entry_id,
-                "source": "Balans / TenneT", "mijnbatterij": "offline"}
+                "source": "Balans / TenneT / Tenergy", "mijnbatterij": "offline"}
 
 
 class ProviderSensor(BalansEntity, SensorEntity):

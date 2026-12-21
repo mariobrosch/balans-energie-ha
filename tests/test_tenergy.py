@@ -31,3 +31,29 @@ class IndicationTests(unittest.TestCase):
         self.assertIsNone(self.select(now=1020)["selected_import"])
         self.assertIsNone(self.select(now=1740)["indicative_export"])
         self.assertEqual(self.select(now=1800)["import_quality"], "missing")
+
+
+class QuarterPrices(unittest.TestCase):
+    def test_priority(self):
+        from custom_components.balans_energie.direct import choose
+        evidence = {"plans": [], "prices": {"onbalans_import": "0"}}
+        self.assertEqual(choose(None, None, evidence, [.1, -.2])[0], [0, -.2])
+        self.assertEqual(choose([.4, None], [.3, .2], evidence, [.1, -.2])[0], [.4, .2])
+        protected = {"plans": ["import"], "directions": ["export"]}
+        self.assertEqual(choose(None, None, protected, [.1, -.2])[0], [None, None])
+
+    def test_regulation(self):
+        from custom_components.balans_energie.tenergy import quarter_estimates
+        minutes = range(0, 900, 60)
+        series = ({t:t for t in minutes}, {t:t-100 for t in minutes})
+        signals = {t:(t == 120, False) for t in minutes}
+        def pair():
+            return next(quarter_estimates(series, signals, 900))[1]
+        self.assertFalse(list(quarter_estimates(series, signals, 899)))
+        self.assertEqual(pair(), [120,120])
+        signals[60] = (False, True)
+        self.assertEqual(pair(), [840,-100])
+        signals[120] = (False, False)
+        self.assertEqual(pair(), [-40,-40])
+        signals.clear()
+        self.assertEqual(pair(), [840,740])
