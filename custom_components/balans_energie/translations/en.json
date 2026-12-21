@@ -108,6 +108,18 @@
       },
       "effective_export": {
         "name": "Effective export price (estimate)"
+      },
+      "market_mode": {
+        "name": "Observed market signals"
+      },
+      "market_import": {
+        "name": "Indicative market import"
+      },
+      "market_export": {
+        "name": "Indicative market export"
+      },
+      "raw_export": {
+        "name": "Export imbalance raw value"
       }
     },
     "binary_sensor": {

@@ -108,6 +108,18 @@
       },
       "effective_export": {
         "name": "Effectieve terugleverprijs (indicatief)"
+      },
+      "market_mode": {
+        "name": "Waargenomen marktsignalen"
+      },
+      "market_import": {
+        "name": "Indicatieve marktafname"
+      },
+      "market_export": {
+        "name": "Indicatieve marktteruglevering"
+      },
+      "raw_export": {
+        "name": "Ruwe onbalanswaarde teruglevering"
       }
     },
     "binary_sensor": {

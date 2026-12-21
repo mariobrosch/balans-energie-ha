@@ -82,7 +82,7 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
             sensors, binary = [], []
             await setup_sensors(self.hass, entry, sensors.extend)
             await setup_binary(self.hass, entry, binary.extend)
-            self.assertEqual(len(sensors), 21)
+            self.assertEqual(len(sensors), 25)
             self.assertEqual(public.get.call_count, 2)
             self.assertGreater(coordinator._next_market - self.hass.loop.time(), 590)
             self.assertEqual(sensors[13].native_value, Decimal("0.09111"))
@@ -111,8 +111,13 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(sensors[0].extra_state_attributes["fresh"])
             self.assertEqual(sensors[1].native_value, 1)
             self.assertTrue(binary[0].is_on)
+            coordinator._spot[int(start.timestamp())] = Decimal("-0.05")
             fetch.side_effect = PriceError("http_error")
-            await coordinator.async_refresh()
+            with patch("custom_components.balans_energie.coordinator.dt_util.utcnow", return_value=start):
+                await coordinator.async_refresh()
+            self.assertTrue(sensors[17].available)
+            self.assertEqual(sensors[17].native_value, Decimal("-0.05"))
+            self.assertFalse(sensors[21].available)
             self.assertFalse(binary[0].is_on)
             self.assertFalse(sensors[0].available)
             self.assertEqual(sensors[4].native_value, start)

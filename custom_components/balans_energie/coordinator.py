@@ -11,7 +11,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from homeassistant.util import dt as dt_util
 
-from . import epex
+from . import epex, market as market_model
 from .tenergy import URL, combined, market
 from .dashboard import dashboard_values
 from .const import DOMAIN
@@ -86,11 +86,12 @@ class BalansEnergieCoordinator(DataUpdateCoordinator):
             _LOGGER.debug("Tenergy unavailable, retaining cached minutes")
 
     async def _async_update_data(self):
+        await asyncio.gather(self._refresh_market(), self._refresh_spot())
+        self._public_values(dt_util.utcnow())
         if self.hass.loop.time() < self._retry_at:
             raise UpdateFailed("Waiting before next price request")
         try:
             prices = await self.client.async_get_prices()
-            await asyncio.gather(self._refresh_market(), self._refresh_spot())
             now = dt_util.utcnow()
             self._select(prices, now)
             self.values["last_update"] = now
@@ -109,10 +110,21 @@ class BalansEnergieCoordinator(DataUpdateCoordinator):
             self._backoff()
             raise UpdateFailed("Cannot read price source") from None
 
+    def _public_values(self, now):
+        public = dashboard_values((), now)
+        public.update(combined(public, self._market, now))
+        epex.select(public, self._spot, now, {})
+        for key in ("epex_price", "epex_history", "epex_tomorrow", "epex_forecast",
+                    "indicative_export", "feed_at", "selected_start"):
+            self.values[key] = public[key]
+
     def _select(self, prices, now):
         self.values = dashboard_values(prices, now, self.values.get("latest"))
         self.values.update(combined(self.values, self._market, now))
         epex.select(self.values, self._spot, now, self.config_entry.data)
+        snapshot = self.client.market_snapshot
+        if isinstance(snapshot, tuple):
+            self.values.update(market_model.select(snapshot, now, self._market, self.values["epex_price"]))
 
     @callback
     def start_clock(self):
@@ -138,6 +150,8 @@ class BalansEnergieCoordinator(DataUpdateCoordinator):
             last = self.values["last_update"]
             self._select(self.data, now)
             self.values["last_update"] = last
+        else:
+            self._public_values(now)
         self.async_update_listeners()
 
     def _backoff(self):

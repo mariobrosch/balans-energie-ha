@@ -42,6 +42,15 @@ ENERGY_PRICES = tuple(
 )
 
 
+MARKET_KEYS = ("market_mode", "market_import", "market_export", "raw_export")
+MARKET_SENSORS = tuple(
+    SensorEntityDescription(
+        key=key, translation_key=key,
+        native_unit_of_measurement="EUR/kWh" if key in ("market_import", "market_export") else None,
+    ) for key in MARKET_KEYS
+)
+
+
 SUMMARY_SENSORS = tuple(
     SensorEntityDescription(
         key=key, translation_key=key,
@@ -58,7 +67,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
     await summary.async_refresh()
     async_add_entities(SummarySensor(summary, entry.entry_id, desc) for desc in SUMMARY_SENSORS)
     async_add_entities(BalansPriceSensor(entry.runtime_data, entry.entry_id, desc)
-                       for desc in INDICATIONS + ENERGY_PRICES)
+                       for desc in INDICATIONS + ENERGY_PRICES + MARKET_SENSORS)
 
 
 class SummarySensor(BalansEntity, SensorEntity):
@@ -77,6 +86,11 @@ class SummarySensor(BalansEntity, SensorEntity):
 class BalansPriceSensor(BalansEntity, SensorEntity):
     @property
     def available(self):
+        key = self.entity_description.key
+        if key in MARKET_KEYS:
+            return super().available
+        if key in ("epex_price", "epex_tomorrow", "indicative_export"):
+            return self.native_value is not None
         return (self.entity_description.key in ("last_update", "last_import", "price_age") or super().available) and (
             self.native_value is not None
         )
@@ -85,6 +99,11 @@ class BalansPriceSensor(BalansEntity, SensorEntity):
     def native_value(self):
         key = self.entity_description.key
         values = self.coordinator.values
+        if key == "raw_export":
+            return values.get("raw", {}).get("onbalans_export")
+        if key in ("market_import", "market_export"):
+            estimate = values.get("estimates", {}).get(key[7:])
+            return estimate[0] if estimate else None
         if key == "price_age":
             latest = values.get("latest")
             if latest is None:
@@ -99,6 +118,23 @@ class BalansPriceSensor(BalansEntity, SensorEntity):
         values = self.coordinator.values
         attrs = {"source": "dashboard", "balans_key": key,
                  "balans_entry": self.coordinator.config_entry.entry_id}
+        if key in MARKET_KEYS:
+            attrs.update(period_start=values.get("selected_start"), settlement=False)
+            if not self.coordinator.last_update_success:
+                return attrs
+            if key in ("market_mode", "raw_export"):
+                attrs.update(values.get("signals", {}))
+                attrs.update(raw={k: str(v) for k, v in values.get("raw", {}).items()},
+                             unit_verified=False, generated_ms=values.get("generated"),
+                             observed_until_ms=values.get("observed_until"))
+            else:
+                estimate = values.get("estimates", {}).get(key[7:])
+                attrs.update(source="none", quality="unknown")
+                if estimate:
+                    attrs.update(source=estimate[1], quality="indicative", observed_ms=estimate[2])
+                    if estimate[1] == "EPEX":
+                        attrs["attribution"] = ATTRIBUTION
+            return attrs
         if key in PRICE_KEYS:
             attrs.update(source="EPEX", attribution=ATTRIBUTION, period_start=values["selected_start"])
             if key == "epex_price":

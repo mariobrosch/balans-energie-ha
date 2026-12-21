@@ -10,6 +10,7 @@ from aiohttp import ClientTimeout
 from .const import REQUEST_TIMEOUT
 from .dashboard import parse_snapshot, parse_quarter_updates
 from .prices import PriceError
+from .market import observations
 
 ORIGIN = "https://dashboard.balansenergie.nl"
 LOGIN = ORIGIN + "/accounts/login/"
@@ -42,6 +43,7 @@ class DashboardClient:
         self._password = password
         self._authenticated = False
         self.revision = None
+        self.market_snapshot = (None, {})
         self._configured_installation = installation
         self.installation = installation
 
@@ -88,6 +90,7 @@ class DashboardClient:
                 if not isinstance(payload, dict) or "prices" not in payload:
                     raise ValueError
                 rows = parse_snapshot(payload)
+                self.market_snapshot = observations(payload)
                 self.revision = payload.get("priceRevision")
                 return rows
             except (ValueError, ArithmeticError):

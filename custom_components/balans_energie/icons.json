@@ -63,6 +63,18 @@
       },
       "effective_export": {
         "default": "mdi:currency-eur"
+      },
+      "market_mode": {
+        "default": "mdi:chart-line"
+      },
+      "market_import": {
+        "default": "mdi:chart-line"
+      },
+      "market_export": {
+        "default": "mdi:chart-line"
+      },
+      "raw_export": {
+        "default": "mdi:chart-line"
       }
     },
     "binary_sensor": {
