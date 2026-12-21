@@ -6,6 +6,7 @@ from homeassistant.util import dt as dt_util
 
 from .coordinator import ResultsCoordinator, SummaryCoordinator
 from .results import RESULT_KEYS
+from .meters import METERS
 from .epex import ATTRIBUTION, PRICE_KEYS
 from .entity import BalansEntity
 from .live import SUMMARY_FIELDS
@@ -72,6 +73,10 @@ async def async_setup_entry(hass, entry, async_add_entities):
                        for desc in INDICATIONS + ENERGY_PRICES + MARKET_SENSORS)
 
 
+    if any(entry.data.get(k) for k in METERS):
+        async_add_entities([BalansPriceSensor(entry.runtime_data, entry.entry_id,
+                            SensorEntityDescription(key="meter_coverage", translation_key="meter_coverage",
+                            native_unit_of_measurement="%", entity_category=EntityCategory.DIAGNOSTIC))])
     results = ResultsCoordinator(hass, entry, entry.runtime_data.client)
     await results.async_refresh()
     async_add_entities(ProviderSensor(results, entry.entry_id, SensorEntityDescription(
@@ -116,6 +121,8 @@ class BalansPriceSensor(BalansEntity, SensorEntity):
     @property
     def available(self):
         key = self.entity_description.key
+        if key == "meter_coverage":
+            return True
         if key in MARKET_KEYS:
             return super().available
         if key in ("epex_price", "epex_tomorrow", "indicative_export"):
@@ -128,6 +135,9 @@ class BalansPriceSensor(BalansEntity, SensorEntity):
     def native_value(self):
         key = self.entity_description.key
         values = self.coordinator.values
+        if key == "meter_coverage":
+            count = sum(bool(self.coordinator.config_entry.data.get(k)) for k in METERS)
+            return round(len(values.get("meters", {})) * 100 / count) if count else None
         if key == "raw_export":
             return values.get("raw", {}).get("onbalans_export")
         if key in ("market_import", "market_export"):
@@ -147,6 +157,10 @@ class BalansPriceSensor(BalansEntity, SensorEntity):
         values = self.coordinator.values
         attrs = {"source": "dashboard", "balans_key": key,
                  "balans_entry": self.coordinator.config_entry.entry_id}
+        if key == "meter_coverage":
+            attrs.update(source="HA", **{k + "_" + METERS[k]: v
+                                         for k, v in values.get("meters", {}).items()})
+            return attrs
         if key in MARKET_KEYS:
             attrs.update(period_start=values.get("selected_start"), settlement=False)
             if not self.coordinator.last_update_success:

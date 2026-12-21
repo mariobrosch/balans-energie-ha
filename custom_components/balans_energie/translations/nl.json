@@ -27,7 +27,18 @@
           "import_vat": "Afname · btw (%)",
           "export_tax": "Teruglevering · belasting (EUR/kWh)",
           "export_fee": "Teruglevering · opslag (EUR/kWh)",
-          "export_vat": "Teruglevering · btw (%)"
+          "export_vat": "Teruglevering · btw (%)",
+          "grid_power": "P1-vermogen (+ afname)",
+          "battery_power": "Accuvermogen (+ ontladen)",
+          "solar_power": "PV-vermogen",
+          "battery_soc": "Acculading (%)",
+          "grid_import": "Afnameteller",
+          "grid_export": "Terugleverteller",
+          "battery_charge": "Laadteller accu",
+          "battery_discharge": "Ontlaadteller accu",
+          "solar_energy": "PV-productieteller",
+          "invert_grid_power": "Teken P1-vermogen omkeren",
+          "invert_battery_power": "Teken accuvermogen omkeren"
         }
       }
     },
@@ -129,6 +140,9 @@
       },
       "provider_year": {
         "name": "Voordeel t.o.v. vast · jaar"
+      },
+      "meter_coverage": {
+        "name": "Beschikbare lokale meters"
       }
     },
     "binary_sensor": {

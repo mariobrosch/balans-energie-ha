@@ -9,6 +9,8 @@ from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, TextSelectorType
 
 from .epex import TARIFFS
+from .meters import METERS, INVERT
+from homeassistant.helpers.selector import EntitySelector, EntitySelectorConfig
 from .live import DashboardClient
 from .const import DOMAIN
 from .prices import PriceError
@@ -31,6 +33,11 @@ class BalansEnergieConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 errors["installation"] = "invalid_installation"
             else:
                 data = dict(entry.data)
+                for key in (*METERS, *INVERT):
+                    if user_input.get(key):
+                        data[key] = user_input[key]
+                    else:
+                        data.pop(key, None)
                 data.update({k: user_input[k] for k in TARIFFS if k in user_input})
                 if installation:
                     data["installation"] = installation
@@ -46,6 +53,12 @@ class BalansEnergieConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         else vol.Range(min=-100, max=100)
                     ) for k in TARIFFS
                 },
+                **{
+                    vol.Optional(k, description={"suggested_value": entry.data[k]}
+                                 if k in entry.data else {}):
+                    EntitySelector(EntitySelectorConfig(domain="sensor")) for k in METERS
+                },
+                **{vol.Optional(k, default=entry.data.get(k, False)): bool for k in INVERT},
                 vol.Optional("installation", description={
                     "suggested_value": entry.data.get("installation", "")
                 }): str,

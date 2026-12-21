@@ -84,6 +84,9 @@
       },
       "provider_year": {
         "default": "mdi:cash"
+      },
+      "meter_coverage": {
+        "default": "mdi:meter-electric"
       }
     },
     "binary_sensor": {

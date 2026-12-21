@@ -27,7 +27,18 @@
           "import_vat": "Import · VAT (%)",
           "export_tax": "Export · tax (EUR/kWh)",
           "export_fee": "Export · fee (EUR/kWh)",
-          "export_vat": "Export · VAT (%)"
+          "export_vat": "Export · VAT (%)",
+          "grid_power": "Grid power (+ import)",
+          "battery_power": "Battery power (+ discharge)",
+          "solar_power": "PV power",
+          "battery_soc": "Battery SOC",
+          "grid_import": "Grid import meter",
+          "grid_export": "Grid export meter",
+          "battery_charge": "Battery charge meter",
+          "battery_discharge": "Battery discharge meter",
+          "solar_energy": "PV generation meter",
+          "invert_grid_power": "Reverse grid power sign",
+          "invert_battery_power": "Reverse battery power sign"
         }
       }
     },
@@ -129,6 +140,9 @@
       },
       "provider_year": {
         "name": "Savings versus fixed · year"
+      },
+      "meter_coverage": {
+        "name": "Available local meters"
       }
     },
     "binary_sensor": {

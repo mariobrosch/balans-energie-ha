@@ -16,6 +16,7 @@ from homeassistant.util import dt as dt_util
 from . import epex, market as market_model
 from .tenergy import URL, combined, market
 from .dashboard import dashboard_values
+from .meters import readings
 from .const import DOMAIN
 from .prices import PriceError
 
@@ -113,6 +114,7 @@ class BalansEnergieCoordinator(DataUpdateCoordinator):
     async def _async_update_data(self):
         await asyncio.gather(self._refresh_market(), self._refresh_spot())
         self._public_values(dt_util.utcnow())
+        self.values["meters"] = readings(self.config_entry.data, self.hass.states, dt_util.utcnow())
         if self.hass.loop.time() < self._retry_at:
             raise UpdateFailed("Waiting before next price request")
         try:
@@ -149,6 +151,7 @@ class BalansEnergieCoordinator(DataUpdateCoordinator):
 
     def _select(self, prices, now):
         self.values = dashboard_values(prices, now, self.values.get("latest"))
+        self.values["meters"] = readings(self.config_entry.data, self.hass.states, now)
         self.values.update(combined(self.values, self._market, now))
         epex.select(self.values, self._spot, now, self.config_entry.data)
         self.values.update(market_model.archive_summary(self._history or {}))
