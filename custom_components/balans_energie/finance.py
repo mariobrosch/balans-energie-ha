@@ -1,0 +1,93 @@
+"""Offline battery accounting. Explicit AC flows, DC stock, signed EUR amounts."""
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+
+ZERO = Decimal(0)
+ONE = Decimal(1)
+
+
+@dataclass(frozen=True)
+class Tariff:
+    """Exclusive end. Tax and fees here must be pre-VAT, raw prices untaxed."""
+
+    start: date
+    end: date
+    fixed: Decimal
+    variable: Decimal
+    energy_tax: Decimal
+    vat_percent: Decimal
+
+
+def components(day, raw, rates):
+    """Call only for a verified bare rate. Pass import and export terms separately."""
+    valid = [r for r in rates if r.start <= day < r.end]
+    if raw is None or len(valid) != 1:
+        return None
+    rate, = valid
+    base = raw + rate.fixed + rate.variable + rate.energy_tax
+    vat = base * rate.vat_percent / 100
+    return dict(raw=raw, fixed=rate.fixed, variable=rate.variable,
+                energy_tax=rate.energy_tax, vat=vat, effective=base + vat)
+
+
+@dataclass(frozen=True)
+class Stock:
+    energy: Decimal
+    cost: Decimal
+
+
+@dataclass(frozen=True)
+class Flow:
+    """Single-direction segment in AC kWh. Resolve reversals before aggregating."""
+
+    grid_in: Decimal
+    grid_out: Decimal
+    solar: Decimal
+    load: Decimal
+    charge: Decimal
+    discharge: Decimal
+
+
+def account(stock, flow, buy, sell, eta_in, eta_out):
+    """PV first serves load. Carry unreleased cost across midnight."""
+    if any(v is None for v in (stock, flow, eta_in, eta_out)):
+        return None
+    if not (ZERO < eta_in <= ONE and ZERO < eta_out <= ONE):
+        raise ValueError("Invalid conversion efficiency")
+    if stock.energy < 0 or (not stock.energy and stock.cost):
+        raise ValueError("Invalid opening stock")
+    if any(v < 0 or not v.is_finite() for v in vars(flow).values()):
+        raise ValueError("Invalid energy")
+    if flow.grid_in and flow.grid_out or flow.charge and flow.discharge:
+        return None
+    if flow.grid_in + flow.solar + flow.discharge != flow.load + flow.grid_out + flow.charge:
+        return None
+    pv_home = min(flow.load, flow.solar)
+    pv_charge = min(flow.solar - pv_home, flow.charge)
+    pv_export = flow.solar - pv_home - pv_charge
+    grid_charge = flow.charge - pv_charge
+    home = min(flow.discharge, flow.load - pv_home)
+    export = flow.discharge - home
+    if (flow.grid_in or home) and buy is None or (flow.grid_out or pv_charge) and sell is None:
+        return None
+    stored, drawn = flow.charge * eta_in, flow.discharge / eta_out
+    if drawn > stock.energy:
+        return None
+    expense = grid_charge * buy if grid_charge else ZERO
+    opportunity = pv_charge * sell if pv_charge else ZERO
+    released = stock.cost * drawn / stock.energy if drawn else ZERO
+    home_cost = released * home / flow.discharge if home else ZERO
+    avoided = home * buy if home else ZERO
+    proceeds = export * sell if export else ZERO
+    trading = proceeds - (released - home_cost)
+    savings = avoided - home_cost
+    return dict(stock=Stock(stock.energy + stored - drawn,
+                            stock.cost + expense + opportunity - released),
+                grid_charge=grid_charge, pv_charge=pv_charge, pv_home=pv_home, pv_export=pv_export,
+                battery_home=home, battery_export=export, charge_expense=expense,
+                foregone_export=opportunity, released_cost=released, avoided=avoided,
+                proceeds=proceeds, loss=flow.charge - stored + drawn - flow.discharge,
+                trading=trading, savings=savings, result=trading + savings,
+                grid_expense=flow.grid_in * buy if flow.grid_in else ZERO,
+                grid_income=flow.grid_out * sell if flow.grid_out else ZERO)
