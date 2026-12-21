@@ -55,6 +55,11 @@ window.dashboardTest = (() => {
   card.hass={states};
   if (!root.querySelector(".battery").textContent.includes("93,7%") ||
       !root.querySelector(".battery").textContent.includes("geen verzending")) throw Error("Battery view");
+  add("second","battery_result","unknown",{through:new Date(start-86400000).toISOString(),
+      meter_end:start/1000,date:"2026-12-19",missing_quarters:12,result:1.55,complete:true});
+  card.hass={states};
+  if (!root.querySelector(".battery").textContent.includes("Actueel resultaat onbekend") ||
+      !root.querySelector(".battery").textContent.includes("1,55")) throw Error("Missing prices");
   card.setConfig({entry:"second",show_market:false,show_results:false,show_battery:false});
   if (root.querySelector(".results,.signals,.battery")) throw Error("Optional sections");
   return "Dashboard checks passed";

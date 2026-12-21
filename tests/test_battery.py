@@ -5,7 +5,6 @@ import unittest
 
 from custom_components.balans_energie.battery import calculate
 from custom_components.balans_energie.history import NL
-from tools.collect_meter_data import prices
 
 
 def feed():
@@ -64,11 +63,33 @@ class BatteryTests(unittest.TestCase):
         data["rows"][str(data["generated"]-900)]["covered"]=0
         with self.assertRaises(ValueError):
             calculate(data,data["generated"])
+    def test_independent_prices(self):
+        from custom_components.balans_energie.battery import priced_result
+        data = feed()
+        now = data["generated"]
+        cache = {}
+        for stamp, item in data["rows"].items():
+            item["price"] = [999, 999, "legacy"]
+            day = datetime.fromtimestamp(int(stamp), NL).date().isoformat()
+            cache.setdefault(day, {"TenneT":{}})["TenneT"][stamp] = [.1,.2]
+        r = priced_result(data, now, cache, {})
+        self.assertEqual(r["missing_quarters"], 0)
+        self.assertAlmostEqual(r["previous"]["result"], 8.64*.2-12*.1)
+        self.assertEqual(set(r["price_sources"]), {"TenneT"})
+        del cache["2026-12-20"]
+        r = priced_result(data, now, cache, {})
+        self.assertEqual(r["missing_quarters"], 2)
+        self.assertEqual(r["date"], "2026-12-19")
+        self.assertTrue(r["complete"])
 
-    def test_price_protection(self):
-        sample = {"tennet":{"a":{"compleet":True,"rows":{"900000":{"ki":1,"ke":2}}}},
-                  "prijzen":{"900000":{"mi":"day_ahead_import","ki":0,
-                                       "me":"onbalans_export","ke":-1}}}
-        self.assertEqual(prices(sample)[900], [0,2,"estimate"])
-        sample["prijzen"]["900000"]["ki"] = None
-        self.assertIsNone(prices(sample)[900][0])
+    def test_market_protection(self):
+        from custom_components.balans_energie.direct import choose, weighted
+        self.assertEqual(choose([0,None],[2,-1],{})[0], [0,-1])
+        for evidence in ({"plans":["import"]}, {"directions":["import"]}):
+            self.assertEqual(choose(None,[1,-1],evidence)[0], [None,-1])
+        self.assertEqual(choose(None,[1,-1],{"plans":["import"],
+            "prices":{"day_ahead_import":"0"}})[0], [0,-1])
+        self.assertEqual(weighted([{"volume_kwh":3,"price_eur_per_kwh":-1},
+                                   {"volume_kwh":1,"price_eur_per_kwh":1}]),-.5)
+        with self.assertRaises(ValueError):
+            weighted([{"volume_kwh":2,"price_eur_per_kwh":None}])

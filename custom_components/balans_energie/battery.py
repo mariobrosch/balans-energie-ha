@@ -69,7 +69,7 @@ def opening(rows, anchor, terms, eta, full):
     return Stock(energy_at_start, energy_at_start*expense/energy/eta)
 
 
-def calculate(data, now):
+def calculate(data, now, status=None):
     rows = {int(k):v for k,v in data["rows"].items()}
     anchor = max(data["anchor"], day_bounds(
         (datetime.fromtimestamp(min(rows), NL).date()+timedelta(days=2)).isoformat())[0])
@@ -80,6 +80,12 @@ def calculate(data, now):
         raise ValueError("Stale measurements")
     last_closed = day_bounds(datetime.fromtimestamp(end, NL).date().isoformat())[0]
     full_in, full_out, eta_in, eta_out = fit(rows, anchor, last_closed)
+    if status and status["missing_quarters"]:
+        # Never roll stock across an unpriced flow or present an incomplete daily profit.
+        gap = datetime.fromtimestamp(status["priced_until"], NL)
+        end = day_bounds(gap.date().isoformat())[0]
+        if end <= anchor:
+            raise ValueError("No complete priced day")
     ratio = _amount(full_out)/_amount(full_in)
     initial = opening(rows, anchor, data["terms"], _amount(eta_in)*ratio, full_out)
     stock = initial
@@ -149,7 +155,7 @@ def calculate(data, now):
             simulate(simulated, path, body, day["coverage"])
         t = stop
     day = daily[-1]
-    return {**day, "stamp":end, "through":datetime.fromtimestamp(end, NL).isoformat(),
+    return {**day, **(status or {}), "stamp":end, "through":datetime.fromtimestamp(end, NL).isoformat(),
             "previous":daily[-2] if len(daily)>1 else None,
             "history": [{k:v[k] for k in ("date","result","estimated","quarters")}
                         for v in daily[-7:]],
@@ -159,11 +165,20 @@ def calculate(data, now):
             "simulated":len(simulated), "uploaded":False, "quality":"indicative"}
 
 
-def read_feed(path, now):
+def read_feed(path):
     if path.is_symlink() or not path.is_file():
         raise ValueError("No local meter file")
     with gzip.open(path) as stream:
         raw = stream.read(32*1024*1024+1)
     if len(raw) > 32*1024*1024:
         raise ValueError("Local meter file too large")
-    return calculate(json.loads(raw), now)
+    data = json.loads(raw)
+    for row in data["rows"].values():
+        row.pop("price", None)
+    return data
+
+
+def priced_result(data, now, cache, history):
+    from .direct import attach_prices
+    status = attach_prices(data, cache, history)
+    return calculate(data, now, status)

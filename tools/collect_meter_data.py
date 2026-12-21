@@ -28,31 +28,6 @@ def measurements(db, entities, start, end):
     return series
 
 
-def prices(cache):
-    """Only numeric price fields enter the handoff. No credentials or raw account files."""
-    result = {}
-    for day in cache.get("tennet", {}).values():
-        if day.get("compleet"):
-            for t, row in day["rows"].items():
-                result[int(t)//1000] = [row.get("ki"), row.get("ke"), "market"]
-    for t, row in cache.get("prijzen", {}).items():
-        stamp = int(t)//1000
-        pair = result.setdefault(stamp, [None, None, "estimate"])
-        for i, (name, field, regular) in enumerate((
-            ("mi","ki","onbalans_import"), ("me","ke","onbalans_export")
-        )):
-            if row.get(name) != regular or pair[i] is None:
-                pair[i] = row.get(field)
-        pair[2] = "estimate"
-    for day in cache.get("def", {}).values():
-        for t, row in day["kw"].items():
-            stamp = int(t)//1000
-            fallback = result.get(stamp, [None, None])
-            result[stamp] = [v if v is not None else fallback[i]
-                             for i, v in enumerate((row.get("mIn"), row.get("mUit")))] + ["history"]
-    return result
-
-
 def collect(config):
     now = int(time.time())
     end = (now-60)//900*900
@@ -75,14 +50,10 @@ def collect(config):
         row = dict(totals, runs=runs)
         for key in ("soc","charged","discharged"):
             row[key] = reading(series[key],t+900,3600 if key=="soc" else 86400)
-        if t in rows:
-            row["price"] = rows[t].get("price")
         rows[t] = row
-    source = Path(config["local_prices"])
-    if source.is_file():
-        for stamp, price in prices(json.loads(source.read_text())["data"]).items():
-            if stamp in rows:
-                rows[stamp]["price"] = price
+    # Strip legacy quotes even from retained quarters during upgrades.
+    for row in rows.values():
+        row.pop("price", None)
     rows = {t: row for t,row in rows.items() if first <= t < end}
     if not rows or rows[max(rows)]["covered"] == 0:
         raise ValueError("Recorder has no current samples")

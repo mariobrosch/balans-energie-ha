@@ -93,7 +93,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
         scope = sha256(installation.encode()).hexdigest()[:16]
         path = Path(hass.config.path(f".balans-feed-{entry.entry_id}-{scope}.json.gz"))
         if await hass.async_add_executor_job(path.is_file):
-            battery = BatteryCoordinator(hass, entry, path)
+            battery = BatteryCoordinator(hass, entry, path, results)
             await battery.async_refresh()
             async_add_entities([BatterySensor(battery, entry.entry_id, SensorEntityDescription(
                 key="battery_result", translation_key="battery_result",
@@ -106,14 +106,15 @@ class BatterySensor(BalansEntity, SensorEntity):
 
     @property
     def native_value(self):
-        return (self.coordinator.data or {}).get("result")
+        row = self.coordinator.data or {}
+        return None if row.get("missing_quarters") else row.get("result")
 
     @property
     def extra_state_attributes(self):
         data = self.coordinator.data if self.coordinator.last_update_success else {}
         return {**(data or {}), "balans_key": "battery_result",
                 "balans_entry": self.coordinator.config_entry.entry_id,
-                "source": "local", "mijnbatterij": "offline"}
+                "source": "Balans / TenneT", "mijnbatterij": "offline"}
 
 
 class ProviderSensor(BalansEntity, SensorEntity):

@@ -1,6 +1,6 @@
 """One shared poll for all price sensors."""
 import asyncio
-from datetime import timedelta
+from datetime import datetime, timedelta
 import logging
 from hashlib import sha256
 
@@ -247,6 +247,7 @@ class ResultsCoordinator(DataUpdateCoordinator):
         self.client = client
         self._retry_at = 0.0
         self._next_public = 0.0
+        self.latest_prices = None
 
     async def _compare_settlement(self, period):
         from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -267,7 +268,10 @@ class ResultsCoordinator(DataUpdateCoordinator):
             html = await response.text()
         prices = await self.hass.async_add_executor_job(settlement.parse, html, period)
         bare = await self.client.async_results("day", period, bare=True)
-        return settlement.compare(prices, bare, period)
+        from .direct import provider_day
+        audit = settlement.compare(prices, bare, period)
+        self.latest_prices = (period, provider_day(bare, period), _table(prices), dt_util.utcnow().timestamp())
+        return audit
 
     async def _async_update_data(self):
         from .prices import retry_after_seconds
@@ -305,26 +309,109 @@ class ResultsCoordinator(DataUpdateCoordinator):
         return values
 
 
-class BatteryCoordinator(DataUpdateCoordinator):
-    """Local only. The meter feed is independent of Balans HTTP polling."""
+def _table(prices):
+    return {str(int(dt.timestamp())): [float(buy), float(sell)]
+            for dt, (buy, sell) in prices.items()}
 
-    def __init__(self, hass, entry, path):
+
+class BatteryCoordinator(DataUpdateCoordinator):
+    """Reuse the account session and a separate public session, never the meter feed for prices."""
+
+    def __init__(self, hass, entry, path, results):
         super().__init__(hass, _LOGGER, config_entry=entry, name=f"{DOMAIN}_battery",
                          update_interval=timedelta(minutes=3))
         self.path = path
-        self._last = None
+        self.results = results
+        self.market = entry.runtime_data
+        self.cache = None
+        self.store = Store(hass, 1, f"{DOMAIN}.direct.{path.name[1:-8]}", private=True)
+        self._pause = {}
+
+    async def _fetch(self, source, label):
+        from homeassistant.helpers.aiohttp_client import async_get_clientsession
+        from . import settlement
+        from .direct import provider_day
+        if source == "Balans":
+            payload = await self.results.client.async_results("day", label, bare=True)
+            return provider_day(payload, label)
+        session = async_get_clientsession(self.hass)
+        async with session.get(settlement.URL, params=settlement.query(label),
+                               timeout=15, allow_redirects=False) as response:
+            if response.status in (429, 503):
+                raise PriceError("rate_limited", response.headers.get("Retry-After"))
+            if response.status != 200:
+                raise ValueError("No public table")
+            html = await response.text()
+        return _table(await self.hass.async_add_executor_job(settlement.parse, html, label))
+
+    async def _sync(self, data, now):
+        from .results import NL
+        from .prices import retry_after_seconds
+
+        if self.cache is None:
+            self.cache = await self.store.async_load() or {}
+        today = datetime.fromtimestamp(now, NL).date()
+        start = datetime.fromtimestamp(min(map(int, data["rows"])), NL).date()
+        anchor = datetime.fromtimestamp(data["anchor"], NL).date()
+        if (today-start).days > 94 or start > today:
+            raise ValueError("Invalid meter window")
+        self.cache = {k:v for k,v in self.cache.items() if k >= start.isoformat()}
+        latest = self.results.latest_prices
+        if latest:
+            label, provider, public, checked = latest
+            day = self.cache.setdefault(label, {})
+            for name, table in (("Balans",provider), ("TenneT",public)):
+                if day.get(name+"_checked",0) < checked:
+                    day.update({name:table, name+"_checked":checked, name+"_due":checked+7200})
+        completed = set((self.results.data or {}).get("provider_month",{}).get("completed_dates",[]))
+        requests = 0
+        for age in range(1, (today-start).days+1):
+            date = today-timedelta(days=age)
+            label = date.isoformat()
+            day = self.cache.setdefault(label, {})
+            for source in ("TenneT", "Balans"):
+                if source == "Balans":
+                    if date < anchor or (age <= 2 and label not in completed):
+                        continue
+                    if self.hass.loop.time() < max(self.results._retry_at, self.market._retry_at):
+                        continue
+                if now < max(day.get(source+"_due",0), self._pause.get(source,0)):
+                    continue
+                if requests >= 10:
+                    break
+                if requests:
+                    await asyncio.sleep(1.5)
+                requests += 1
+                day[source+"_due"] = now+3600
+                try:
+                    table = await self._fetch(source,label)
+                except PriceError as exc:
+                    if exc.reason == "rate_limited":
+                        delay = retry_after_seconds(exc.retry_after)
+                        self._pause[source] = now+max(900, delay)
+                        if source == "Balans":
+                            self.results._retry_at = self.hass.loop.time()+delay
+                    elif exc.reason == "invalid_auth":
+                        self._pause[source] = now+3600
+                    else:
+                        day[source+"_due"] = now+21600
+                except (ClientError, OSError, TimeoutError, ValueError, TypeError, KeyError,
+                        AttributeError, ArithmeticError):
+                    _LOGGER.debug("Direct %s quarter prices not available for %s", source, label)
+                else:
+                    day.update({source:table, source+"_checked":now,
+                                source+"_due":now+(21600 if age <= 7 else 604800)})
+        if requests or latest:
+            self.store.async_delay_save(lambda: self.cache, 5)
 
     async def _async_update_data(self):
-        from .battery import read_feed
+        from .battery import read_feed, priced_result
         try:
             now = dt_util.utcnow().timestamp()
-            modified = await self.hass.async_add_executor_job(lambda: self.path.stat().st_mtime_ns)
-            if (self.data and modified == self._last and
-                    0 <= now-self.data["stamp"] < 1800):
-                return self.data
-            data = await self.hass.async_add_executor_job(read_feed, self.path, now)
-            self._last = modified
-            return data
+            data = await self.hass.async_add_executor_job(read_feed, self.path)
+            await self._sync(data, now)
+            return await self.hass.async_add_executor_job(
+                priced_result, data, now, self.cache, self.market._history or {})
         except (ValueError, KeyError, TypeError, ArithmeticError, OSError, EOFError,
                 AttributeError, IndexError):
-            raise UpdateFailed("Local battery inputs are incomplete or stale") from None
+            raise UpdateFailed("Direct battery prices or measurements incomplete") from None

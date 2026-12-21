@@ -115,7 +115,10 @@ function batteryView(data) {
   if (!item) return "";
   const a = item.attributes;
   const stamp = Date.parse(a.through);
-  if (numeric(item.state) === null || !Number.isFinite(stamp) || Date.now()-stamp > 35*60000)
+  const waiting = numeric(a.missing_quarters) > 0;
+  const last = waiting ? numeric(a.result) : numeric(item.state);
+  const updated = waiting ? numeric(a.meter_end)*1000 : stamp;
+  if (item.state === "unavailable" || last === null || !Number.isFinite(stamp) || Date.now()-updated > 35*60000)
     return '<section class="summary battery"><h3>Batterijresultaat</h3>Geen actuele berekening</section>';
   const cash = new Intl.NumberFormat("nl-NL",{style:"currency",currency:"EUR"});
   const money = n => numeric(n) === null ? "—" : cash.format(Math.abs(+n)<0.005 ? 0 : +n);
@@ -126,8 +129,9 @@ function batteryView(data) {
   const days = Array.isArray(a.history) ? a.history.slice(-7) : [];
   return `<section class="summary battery">
     <h3>Batterijresultaat · indicatief</h3>
-    <div class="detail"><span>${label(a.date)} tot ${clock.format(stamp)}</span>
-      <strong>${money(item.state)}</strong></div>
+    ${waiting ? `<small>Actueel resultaat onbekend · voor ${number(a.missing_quarters,0)} kwartieren ontbreken prijzen</small>` : ""}
+    <div class="detail"><span>${waiting ? "Laatst berekend · " : ""}${label(a.date)}${a.complete ? "" : " tot "+clock.format(stamp)}</span>
+      <strong>${money(last)}</strong></div>
     <div class="summary-grid">
       <div>Handel<b>${money(a.trading)}</b></div>
       <div>Besparing<b>${money(a.savings)}</b></div>
@@ -138,6 +142,7 @@ function batteryView(data) {
       <div>Cyclus incl. opslag · ${percent(a.cycle)}</div>
     </div>
     <div class="battery-days">${days.map(d=>`<div><small>${label(d.date)}</small><b>${money(d.result)}</b></div>`).join("")}</div>
+    <small>Prijzen · Balans en TenneT</small>
     <small>Meetdekking ${percent(a.coverage)} · ${number(a.estimated,0)} van ${number(a.quarters,0)} kwartieren met voorlopige prijs</small>
     <small>Gemeten lading · ${number(a.observed_soc,0)}% · voorraad geschat</small>
     ${a.reference ? "<small>Rekenvoorbeeld met historische tariefcomponenten</small>" : ""}
