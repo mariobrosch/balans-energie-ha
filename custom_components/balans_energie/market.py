@@ -2,7 +2,7 @@
 from decimal import Decimal
 
 DIRECTIONS = ("import", "export")
-RAW = ("onbalans_export", "afrr_import", "afrr_export", "day_ahead_import",
+RAW = ("onbalans_import", "onbalans_export", "afrr_import", "afrr_export", "day_ahead_import",
        "day_ahead_export", "day_ahead_afrr_import")
 QUARTER = 900_000
 

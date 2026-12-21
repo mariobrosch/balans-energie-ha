@@ -246,6 +246,28 @@ class ResultsCoordinator(DataUpdateCoordinator):
                          update_interval=timedelta(hours=2))
         self.client = client
         self._retry_at = 0.0
+        self._next_public = 0.0
+
+    async def _compare_settlement(self, period):
+        from homeassistant.helpers.aiohttp_client import async_get_clientsession
+        from . import settlement
+        from .prices import retry_after_seconds
+
+        clock = self.hass.loop.time()
+        if clock < self._next_public:
+            return {}
+        self._next_public = clock + 3600
+        session = async_get_clientsession(self.hass)
+        async with session.get(settlement.URL, params=settlement.query(period),
+                               timeout=12, allow_redirects=False) as response:
+            if response.status != 200:
+                self._next_public = clock + max(
+                    3600, retry_after_seconds(response.headers.get("Retry-After")))
+                return {}
+            html = await response.text()
+        prices = await self.hass.async_add_executor_job(settlement.parse, html, period)
+        bare = await self.client.async_results("day", period, bare=True)
+        return settlement.compare(prices, bare, period)
 
     async def _async_update_data(self):
         from .prices import retry_after_seconds
@@ -265,6 +287,7 @@ class ResultsCoordinator(DataUpdateCoordinator):
                     continue
                 if interval == "day":
                     values["provider_day"].update(day_audit(payload, period))
+                    values["provider_day"].update(await self._compare_settlement(period))
                 else:
                     values.update(provider_results(payload, interval, period, today))
                     if interval == "month" and "provider_day" in values:

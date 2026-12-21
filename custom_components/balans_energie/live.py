@@ -165,14 +165,15 @@ class DashboardClient:
             }
         return result
 
-    async def async_results(self, interval, period):
+    async def async_results(self, interval, period, *, bare=False):
         """Read a single provider period with the existing authenticated session."""
         if not self.installation or not re.fullmatch(r"[a-zA-Z0-9_-]+", self.installation):
             return None
+        include = "0" if bare else "1"
         async with self.session.get(
             ORIGIN + f"/customer/{self.installation}/results-v2-api/",
-            params={"interval": interval, "period": period, "include_vat": "1",
-                    "include_delivery_cost": "1"},
+            params={"interval": interval, "period": period, "include_vat": include,
+                    "include_delivery_cost": include},
             timeout=TIMEOUT, allow_redirects=False,
         ) as response:
             check_status(response)

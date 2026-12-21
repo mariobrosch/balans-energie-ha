@@ -122,9 +122,13 @@ function resultView(data) {
     return `<div>${label} · ${period}<b>${value === null ? "—" : money.format(value)}</b></div>`;
   };
   const count = numeric(month.attributes.completed_rows);
+  const audit = data.get("provider_day")?.attributes;
+  const compared = numeric(audit?.tennet_compared), matched = numeric(audit?.tennet_matched);
+  const check = compared > 0 && matched !== null ?
+    `<div>Laatste dag · ${matched}/${compared} onbalansprijzen gelijk aan TenneT</div>` : "";
   return `<section class="summary results"><h3>Balans · voordeel t.o.v. vast</h3>
     <div class="summary-grid">${line("day","Laatste dag")}${line("month","Maand")}
-    ${line("year","Jaar")}<div>${count ?? "—"} verwerkte dagen deze maand · incl. btw en leveringskosten</div></div></section>`;
+    ${line("year","Jaar")}<div>${count ?? "—"} verwerkte dagen deze maand · incl. btw en leveringskosten</div>${check}</div></section>`;
 }
 
 function summaryView(data) {
