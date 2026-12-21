@@ -1,0 +1,11 @@
+[Unit]
+Description=Read-only quarter measurements for Balans HA Test
+[Service]
+Type=oneshot
+WorkingDirectory=%h/homeassistant-dev/balans-feed
+ExecStart=/usr/bin/python3 -B collect_meter_data.py settings.json
+UMask=0077
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+TimeoutStartSec=180
+Nice=10
