@@ -160,6 +160,16 @@
           "name": "Installation ID"
         }
       }
+    },
+    "preview_day": {
+      "name": "Local day preview",
+      "description": "Calculate a scenario without sending any data.",
+      "fields": {
+        "scenario": {
+          "name": "Scenario",
+          "description": "Date, opening stock, efficiencies and intervals as described in README."
+        }
+      }
     }
   }
 }

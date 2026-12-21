@@ -160,6 +160,16 @@
           "name": "Installatie-ID"
         }
       }
+    },
+    "preview_day": {
+      "name": "Lokale dagproef",
+      "description": "Bereken een scenario zonder gegevens te versturen.",
+      "fields": {
+        "scenario": {
+          "name": "Scenario",
+          "description": "Datum, beginvoorraad, rendementen en kwartieren volgens README."
+        }
+      }
     }
   }
 }

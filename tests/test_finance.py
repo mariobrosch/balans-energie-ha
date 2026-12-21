@@ -38,3 +38,20 @@ class FinanceTests(unittest.TestCase):
         self.assertEqual(components(date(2026,12,31), D(".14"), rates)["effective"], D(".22"))
         self.assertIsNone(components(date(2027,1,1), D(".14"), rates))
         self.assertIsNone(components(date(2026,12,31), D(".14"), rates*2))
+
+    def test_preview_gap_and_dst(self):
+        from datetime import datetime, timedelta, timezone
+        from custom_components.balans_energie.finance import preview
+        start = datetime(2026, 3, 28, 23, tzinfo=timezone.utc)
+        rows = [dict(start=(start+timedelta(minutes=15*i)).isoformat(),
+                     grid_in=1, grid_out=0, solar=0, load=0, charge=1, discharge=0,
+                     buy=-0.1) for i in range(92)]
+        scenario = dict(date="2026-03-29", opening_kwh=0, opening_eur=0,
+                        eta_in=1, eta_out=1, intervals=rows)
+        output = preview(scenario)
+        self.assertEqual(output["status"], "indicative")
+        self.assertEqual(D(output["stock_eur"]), D("-9.2"))
+        self.assertFalse(output["uploaded"])
+        rows.pop(4)
+        self.assertEqual(preview(scenario)["processed"], 4)
+        self.assertEqual(preview(scenario)["status"], "incomplete")

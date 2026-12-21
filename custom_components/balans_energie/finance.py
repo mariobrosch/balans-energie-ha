@@ -91,3 +91,48 @@ def account(stock, flow, buy, sell, eta_in, eta_out):
                 trading=trading, savings=savings, result=trading + savings,
                 grid_expense=flow.grid_in * buy if flow.grid_in else ZERO,
                 grid_income=flow.grid_out * sell if flow.grid_out else ZERO)
+
+
+def preview(data):
+    """Replay consecutive UTC quarters locally. No credentials, storage or network."""
+    from datetime import datetime, timedelta, timezone
+    from zoneinfo import ZoneInfo
+
+    def number(value):
+        if type(value) not in (int, float, str) or len(str(value)) > 32:
+            raise ValueError("Invalid input")
+        n = Decimal(str(value))
+        if not n.is_finite() or abs(n) > 10**9 or n.as_tuple().exponent < -12:
+            raise ValueError("Invalid number")
+        return n
+
+    zone = ZoneInfo("Europe/Amsterdam")
+    day = date.fromisoformat(data["date"])
+    midnight = datetime.combine(day, datetime.min.time(), zone)
+    start = midnight.astimezone(timezone.utc)
+    end = (midnight + timedelta(days=1)).astimezone(timezone.utc)
+    expected = int((end-start).total_seconds() // 900)
+    stock = Stock(number(data["opening_kwh"]), number(data["opening_eur"]))
+    eta_in, eta_out = number(data["eta_in"]), number(data["eta_out"])
+    rows = data["intervals"]
+    if not isinstance(rows, list) or not 1 <= len(rows) <= expected:
+        raise ValueError("Invalid interval count")
+    totals = {}
+    count = 0
+    for row in rows:
+        if datetime.fromisoformat(row["start"]) != start:
+            break
+        flow = Flow(**{name: number(row[name]) for name in Flow.__annotations__})
+        buy, sell = (number(row[k]) if row.get(k) is not None else None for k in ("buy", "sell"))
+        outcome = account(stock, flow, buy, sell, eta_in, eta_out)
+        if outcome is None:
+            break
+        stock = outcome.pop("stock")
+        for key, value in outcome.items():
+            totals[key] = totals.get(key, ZERO) + value
+        count += 1
+        start += timedelta(minutes=15)
+    return {"date": day.isoformat(), "processed": count, "expected": expected,
+            "status": "indicative" if count == expected else "incomplete",
+            "uploaded": False, "subtotal": {k: str(v) for k, v in totals.items()},
+            "stock_kwh": str(stock.energy), "stock_eur": str(stock.cost)}

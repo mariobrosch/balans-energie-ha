@@ -25,6 +25,18 @@ async def async_setup(hass: "HomeAssistant", config: dict) -> bool:
     from homeassistant.exceptions import HomeAssistantError
     from homeassistant.helpers.service import async_register_admin_service
 
+    from .finance import preview
+
+    async def preview_day(call):
+        try:
+            return preview(call.data["scenario"])
+        except (ValueError, KeyError, TypeError, ArithmeticError, OverflowError):
+            raise HomeAssistantError("Invalid local scenario") from None
+
+    async_register_admin_service(hass, DOMAIN, "preview_day", preview_day,
+                                 schema=probatio.Schema({probatio.Required("scenario"): dict}),
+                                 supports_response=SupportsResponse.ONLY)
+
     async def compare_prices(call):
         live = [e for e in hass.config_entries.async_entries(DOMAIN)
                 if e.state == ConfigEntryState.LOADED and e.data.get("mode") == "live"]

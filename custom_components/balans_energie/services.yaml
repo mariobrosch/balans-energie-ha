@@ -4,3 +4,9 @@ compare_prices:
       required: false
       selector:
         text:
+preview_day:
+  fields:
+    scenario:
+      required: true
+      selector:
+        object:
