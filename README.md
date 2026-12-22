@@ -213,3 +213,9 @@ Provider savings versus fixed and local battery savings use different baselines.
 The four additional signed EUR sensors use monetary device class and total state class.
 Do not add battery savings or charging costs to the grid bill a second time.
 Recorder statistics begin when these sensors are installed. No historic statistics are rewritten.
+
+The optional **BE Mijnbatterij all-in** setting uses the original project's price
+formula in place of manual adjustments. It applies the included 2025–2027 energy
+tax table, 21% VAT and a €0.02/kWh surcharge or deduction. The net-metering option
+adds the energy-tax component to feed-in through 2026. These are tariff assumptions
+for the battery model. For other years, configure manual rates.

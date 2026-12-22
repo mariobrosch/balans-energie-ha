@@ -219,6 +219,8 @@
         "data": {
           "mb_mode": "Stand",
           "api_key": "API-sleutel",
+          "be_all_in": "Gebruik BE Mijnbatterij all-in (in plaats van handmatige tarieven)",
+          "be_net_metering": "BE all-in: salderen tot en met 2026",
           "automatic": "Live en afgesloten dagen automatisch sturen",
           "corrections": "Eigen dagresultaten bij betere prijzen corrigeren",
           "confirm": "Ik geef toestemming om gegevens te delen en heb andere verzenders gestopt",

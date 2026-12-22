@@ -134,3 +134,21 @@ class BatteryTests(unittest.TestCase):
         check, = r["checks"]
         self.assertEqual(check["provider_net"],-1)
         self.assertAlmostEqual(check["spent"]-check["released"],check["stock_change"])
+
+    def test_be_all_in_preset(self):
+        from decimal import Decimal
+        from custom_components.balans_energie.battery import tariffs
+        from custom_components.balans_energie.history import day_bounds
+
+        term = {"from":"2025-01-01", "be_all_in":True, "be_net_metering":True}
+        prices = [-.10, .20, "history"]
+        for date, expected_buy, expected_sell in (
+            ("2026-12-31","0.0098481","0.3328481"),
+            ("2027-01-01","0.0055042","0.222"),
+        ):
+            self.assertEqual(tariffs([term],day_bounds(date)[0],prices),
+                             (Decimal(expected_buy),Decimal(expected_sell),"history"))
+        term["be_net_metering"] = False
+        self.assertEqual(tariffs([term],day_bounds("2026-12-31")[0],prices)[1],Decimal(".222"))
+        with self.assertRaises(ValueError):
+            tariffs([term],day_bounds("2028-01-01")[0],prices)

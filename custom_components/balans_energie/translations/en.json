@@ -219,6 +219,8 @@
         "data": {
           "mb_mode": "Mode",
           "api_key": "API key",
+          "be_all_in": "Use BE Mijnbatterij all-in instead of manual rates",
+          "be_net_metering": "BE all-in: net metering through 2026",
           "automatic": "Automatically send live and closed days",
           "corrections": "Correct own daily results when prices improve",
           "confirm": "I consent to sharing and have stopped other writers",

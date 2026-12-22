@@ -173,6 +173,8 @@ class SharingOptions(config_entries.OptionsFlowWithReload):
             vol.Optional("contract_start", description={"suggested_value":old["contract_start"]}
                          if old.get("contract_start") else {}): DateSelector(),
             vol.Optional("remove_key", default=False): bool,
+            vol.Required("be_all_in", default=old.get("be_all_in", False)): bool,
+            vol.Required("be_net_metering", default=old.get("be_net_metering", True)): bool,
             vol.Required("mb_mode", default=old.get("mb_mode", "off")):
                 vol.In(["off", "offline", "sync"]),
             vol.Optional("api_key"): TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD)),

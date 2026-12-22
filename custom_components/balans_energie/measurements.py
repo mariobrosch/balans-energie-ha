@@ -79,6 +79,8 @@ class RecorderMeasurements:
         terms = {"from":"0001-01-01", "until":None}
         for side in ("import", "export"):
             terms[side] = [config.get(f"{side}_{k}",0) for k in ("tax","fee","vat")]
-        terms["reference"] = not any(terms["import"]+terms["export"])
+        terms["be_all_in"] = self.entry.options.get("be_all_in", False)
+        terms["be_net_metering"] = self.entry.options.get("be_net_metering", True)
+        terms["reference"] = not terms["be_all_in"] and not any(terms["import"]+terms["export"])
         return dict(generated=now, rows={str(k):v.copy() for k,v in self.rows.items()},
                     terms=[terms], anchor=anchor)

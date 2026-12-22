@@ -37,11 +37,30 @@ def fit(rows, start, end):
     return full_in, full_out, charge, discharge
 
 
+# BE Mijnbatterij all-in assumptions, in EUR/kWh.
+# https://github.com/paqpaqpaq/be_mijnbatterij/blob/08b09a06d8539454a2403c0110ca0fbe78251fde/custom_components/be_mijnbatterij/calc.py
+BE_ENERGY_TAX = {2025: Decimal("0.10154"), 2026: Decimal("0.09161"), 2027: Decimal("0.08802")}
+BE_VAT_FACTOR = Decimal("1.21")
+BE_SURCHARGE = Decimal("0.02")
+
+
 def tariffs(terms, stamp, prices):
     label = datetime.fromtimestamp(stamp, NL).date().isoformat()
     term, = [v for v in terms if v["from"] <= label and
              (v.get("until") is None or label < v["until"])]
     buy, sell, source = prices
+    if term.get("be_all_in"):
+        year = int(label[:4])
+        tax = BE_ENERGY_TAX.get(year)
+        if tax is None:
+            raise ValueError("No BE all-in tariff for this year")
+        tax_with_vat = tax * BE_VAT_FACTOR
+        return (
+            None if buy is None else _amount(buy)*BE_VAT_FACTOR + BE_SURCHARGE + tax_with_vat,
+            None if sell is None else _amount(sell)*BE_VAT_FACTOR - BE_SURCHARGE
+            + (tax_with_vat if term.get("be_net_metering") and year < 2027 else ZERO),
+            source,
+        )
     if term.get("reference"):
         source = "reference"
     if "import" in term:
