@@ -254,3 +254,28 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
             _remove_retired_entities(self.hass, self.entry)
             lookup.assert_called_once_with(self.entry.entry_id)
             self.assertEqual(registry.async_remove.call_args_list, [call(key) for key in keys])
+
+    async def test_late_installation_is_saved_even_if_summary_fails(self):
+        from custom_components.balans_energie.coordinator import SummaryCoordinator
+        from custom_components.balans_energie.live import DashboardClient
+
+        session = MagicMock()
+        dashboard = MagicMock(status=200, content_type="text/html")
+        dashboard.text = AsyncMock(return_value='<a href="/customer/fixture/">Dashboard</a>')
+        session.get.return_value.__aenter__.side_effect = [dashboard, OSError()]
+        client = DashboardClient(session, "dummy", "dummy")
+        client._authenticated = True
+        coordinator = SummaryCoordinator(self.hass, self.entry, client)
+        with patch.object(self.hass.config_entries, "async_update_entry") as update, \
+                patch.object(self.hass.config_entries, "async_schedule_reload") as reload:
+            with self.assertRaises(UpdateFailed):
+                await coordinator._async_update_data()
+            update.assert_called_once_with(self.entry, data={"mode":"live", "installation":"fixture"})
+            reload.assert_not_called()
+            object.__setattr__(self.entry, "state", ConfigEntryState.LOADED)
+            coordinator._persist_installation()
+            reload.assert_called_once_with(self.entry.entry_id)
+            update.reset_mock()
+            object.__setattr__(self.entry, "data", {"mode":"live", "installation":"explicit"})
+            coordinator._persist_installation()
+            update.assert_not_called()

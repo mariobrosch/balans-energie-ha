@@ -5,6 +5,7 @@ import logging
 from hashlib import sha256
 
 from aiohttp import ClientError
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import callback
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.event import async_track_point_in_utc_time
@@ -240,6 +241,20 @@ class SummaryCoordinator(DataUpdateCoordinator):
             raise UpdateFailed(f"Dashboard summary: {error.reason}") from None
         except (ClientError, OSError, TimeoutError, ValueError, ArithmeticError):
             raise UpdateFailed("Cannot read dashboard summary") from None
+        finally:
+            self._persist_installation()
+
+    def _persist_installation(self):
+        entry = self.config_entry
+        installation = self.client.installation
+        if not installation or entry.data.get("installation"):
+            return
+        entries = self.hass.config_entries
+        entries.async_update_entry(entry, data={**entry.data, "installation": installation})
+        # Initial sensor setup already reads the updated entry. An existing
+        # setup needs one reload to pick up the installation-specific meter feed.
+        if entry.state is ConfigEntryState.LOADED:
+            entries.async_schedule_reload(entry.entry_id)
 
 
 class ResultsCoordinator(DataUpdateCoordinator):
