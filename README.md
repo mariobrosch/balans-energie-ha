@@ -148,19 +148,28 @@ The private input contains consecutive completed days, ordered cumulative batter
 
 Run from a disposable copy containing the code and prepared input with the Home Assistant test dependencies. `PYTHONPATH=. python3 tools/rehearse.py` registers the service locally, denies socket connections, checks cash and inventory conservation and recalculates with an opening price one cent higher. The validation script expects an additional day of observations after the price period. Use an isolated container without networking for the rehearsal. Run `python3 -m unittest discover -s tests -p test_offline.py` for synthetic checks. All data files must stay outside the repository.
 
-## Continuous local battery estimates (0.12.0)
+## Battery estimates from Recorder
 
-This optional HA Test setup adds a battery result sensor only when a matching private meter feed is present at startup. The sensor is separate from the provider comparison and Energy statistics. Enable or hide it with the card's `show_battery` option. Results through the latest closed quarter include trading, savings, remaining cost, modelled DC energy, measured SOC, estimated conversion efficiency, provisional price count and up to seven daily totals.
+In Balans Energie, choose **Reconfigure** and select six distinct recorded sensors:
+grid power (positive import), battery DC power and battery inverter AC power (positive
+discharge), battery SOC, and cumulative battery charge and discharge. Use the sign
+switches if needed. The AC sensor must measure the battery inverter separately from PV.
+Power is accepted in W or kW, energy in kWh or Wh, and SOC in percent.
 
-The test host runs a user timer after quarter boundaries. The standalone collector reads only selected Recorder series via read-only SQLite. HA Test obtains prices directly from Balans and TenneT. Public Tenergy minute prices provide provisional imbalance estimates only when Balans and TenneT lack a quote. Closed Balans prices take priority. Missing required prices suspend the current result while the card retains the last complete day. No production config directory is mounted in HA Test. The feed contains quarter-level directional energy segments, counter readings and SOC. The collector never sends data to Mijnbatterij. The integration defaults to off. Local previews never use the Mijnbatterij API. The previous offline preview action remains separate.
-
-The collector source is in tools/collect_meter_data.py, with example systemd units under tools/systemd. The private deployment settings specify the source database, six selected meter IDs, installation-specific output file, analysis anchor, data start and dated price terms. Keep these files outside Git. The timer uses a deployed copy of the collector and the history and finance modules. Update those copies together when changing the feed schema. HA Test reads the file using a worker thread every three minutes and rejects stale or incomplete inputs.
+Balans Energie reads local Recorder history and caches measured quarters in Home Assistant.
+Keep all six sensors in Recorder. The first calculation needs two days for opening
+stock and enough complete charge and discharge observations to fit efficiency.
+Missing readings and prices can make the battery result unavailable. The configured
+import and export adjustments apply to bare prices. Without adjustments, results
+are labelled as a reference and are ineligible for automatic Mijnbatterij sharing.
+A previous installation can retire the standalone collector when the sensors have
+been selected and the Recorder calculation has been verified.
 
 The model fits separate charge and discharge energy per SOC point over up to 28 completed days. It uses the median of one-, two- and three-hour fits. At local midnight the energy is reconciled to measured SOC while remaining costs carry forward. Prior-day charging prices approximate unknown initial costs. Results change with better prices or calibration. Current stock is modelled between daily corrections and may differ from measured SOC. A reference price scenario is explicitly marked on the card. Estimates are unsuitable for billing or battery control.
 
 ## Optional Mijnbatterij sharing
 
-Use Configure on the Balans Energie entry. A working battery feed is required.
+Use Configure on the Balans Energie entry. A working Recorder-based battery calculation is required.
 Off makes no drafts. Offline validates local drafts without a key or network request to Mijnbatterij.
 Sync requires a separate API key and consent. Stop all other publishers first, including browser scripts and other HA instances.
 Results may be public. Protect your HA configuration and backups, which include credentials.
@@ -195,7 +204,7 @@ distinct from provider savings versus a fixed contract. Existing Energy sensor I
 
 ## Contract reporting
 
-Configure the start date in the entry options. The default is the meter feed anchor.
+Configure the start date in the entry options. The default is the first day supported by the recorded measurements and opening inventory.
 This changes reporting only. Earlier data can still contribute to opening inventory.
 Changing the reporting date or later price revisions can cause a step in cumulative statistics.
 The show_earnings graphs display up to 31 daily and contract-to-date results.

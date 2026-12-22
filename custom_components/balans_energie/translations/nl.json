@@ -29,6 +29,8 @@
           "export_fee": "Teruglevering · opslag (EUR/kWh)",
           "export_vat": "Teruglevering · btw (%)",
           "grid_power": "P1-vermogen (+ afname)",
+          "inverter_ac_power": "AC-vermogen batterij-omvormer (+ ontladen)",
+          "invert_inverter_ac_power": "Teken AC-vermogen omkeren",
           "battery_power": "Accuvermogen (+ ontladen)",
           "solar_power": "PV-vermogen",
           "battery_soc": "Acculading (%)",

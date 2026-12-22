@@ -341,19 +341,21 @@ def _table(prices):
 class BatteryCoordinator(DataUpdateCoordinator):
     """Reuse the account session and a separate public session, never the meter feed for prices."""
 
-    def __init__(self, hass, entry, path, results):
+    def __init__(self, hass, entry, scope, results):
         super().__init__(hass, _LOGGER, config_entry=entry, name=f"{DOMAIN}_battery",
                          update_interval=timedelta(minutes=3))
-        self.path = path
+        from .measurements import RecorderMeasurements
+        self.measurements = RecorderMeasurements(
+            hass, entry, Store(hass, 1, f"{DOMAIN}.measurements.{scope}", private=True))
         self.results = results
         from .sharing import Sharing
         self.market = entry.runtime_data
         self.market.battery = self
-        self.totals_store = Store(hass, 1, "balans_energie.totals." + path.name[1:-8], private=True)
+        self.totals_store = Store(hass, 1, "balans_energie.totals." + scope, private=True)
         self.totals = None
-        self.sharing = Sharing(hass, entry, path.name[1:-8])
+        self.sharing = Sharing(hass, entry, scope)
         self.cache = None
-        self.store = Store(hass, 1, f"{DOMAIN}.direct.{path.name[1:-8]}", private=True)
+        self.store = Store(hass, 1, f"{DOMAIN}.direct.{scope}", private=True)
         self._pause = {}
 
     async def _fetch(self, source, label):
@@ -454,10 +456,10 @@ class BatteryCoordinator(DataUpdateCoordinator):
             self.store.async_delay_save(lambda: self.cache, 5)
 
     async def _async_update_data(self):
-        from .battery import read_feed, priced_result
+        from .battery import priced_result
         try:
             now = dt_util.utcnow().timestamp()
-            data = await self.hass.async_add_executor_job(read_feed, self.path)
+            data = await self.measurements.read(now)
             await self._sync(data, now)
             if self.totals is None:
                 self.totals = await self.totals_store.async_load() or {}

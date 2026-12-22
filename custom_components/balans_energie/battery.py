@@ -1,8 +1,6 @@
 """Calculate indicative results from a private, entry-specific meter feed."""
 from datetime import datetime, timedelta
 from decimal import Decimal
-import gzip
-import json
 from statistics import median
 
 from .finance import Flow, Stock, account
@@ -43,10 +41,16 @@ def tariffs(terms, stamp, prices):
     label = datetime.fromtimestamp(stamp, NL).date().isoformat()
     term, = [v for v in terms if v["from"] <= label and
              (v.get("until") is None or label < v["until"])]
-    fee, multiplier = _amount(term["fee"]), _amount(term["multiplier"])
     buy, sell, source = prices
     if term.get("reference"):
         source = "reference"
+    if "import" in term:
+        prices = []
+        for quote, side in ((buy, "import"), (sell, "export")):
+            tax, fee, vat = map(_amount, term[side])
+            prices.append(None if quote is None else (_amount(quote)+tax+fee)*(1+vat/100))
+        return *prices, source
+    fee, multiplier = _amount(term["fee"]), _amount(term["multiplier"])
     return (None if buy is None else _amount(buy)*multiplier+fee,
             None if sell is None else _amount(sell)*multiplier-fee, source)
 
@@ -175,19 +179,6 @@ def calculate(data, now, status=None, outbox=None, days=None):
             "capacity":full_out, "opening_kwh":float(initial.energy),
             "opening_cost":float(initial.cost), "opening_share":float(remaining),
             "simulated":0, "uploaded":False, "quality":"indicative"}
-
-
-def read_feed(path):
-    if path.is_symlink() or not path.is_file():
-        raise ValueError("No local meter file")
-    with gzip.open(path) as stream:
-        raw = stream.read(32*1024*1024+1)
-    if len(raw) > 32*1024*1024:
-        raise ValueError("Local meter file too large")
-    data = json.loads(raw)
-    for row in data["rows"].values():
-        row.pop("price", None)
-    return data
 
 
 def priced_result(data, now, cache, history, outbox=None, archive=None, contract=None, provider=None):

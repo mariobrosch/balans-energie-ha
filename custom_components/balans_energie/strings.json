@@ -29,6 +29,8 @@
           "export_fee": "Export · fee (EUR/kWh)",
           "export_vat": "Export · VAT (%)",
           "grid_power": "Grid power (+ import)",
+          "inverter_ac_power": "Battery inverter AC power (+ discharge)",
+          "invert_inverter_ac_power": "Reverse inverter AC power sign",
           "battery_power": "Battery power (+ discharge)",
           "solar_power": "PV power",
           "battery_soc": "Battery SOC",

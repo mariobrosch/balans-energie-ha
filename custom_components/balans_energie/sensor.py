@@ -1,7 +1,6 @@
 """Dashboard sensors."""
 from decimal import Decimal
 from hashlib import sha256
-from pathlib import Path
 
 from homeassistant.components.sensor import SensorStateClass, SensorDeviceClass, SensorEntity, SensorEntityDescription
 from homeassistant.const import EntityCategory, UnitOfTime
@@ -10,6 +9,7 @@ from homeassistant.util import dt as dt_util
 from .coordinator import BatteryCoordinator, ResultsCoordinator, SummaryCoordinator
 from .results import RESULT_KEYS
 from .meters import METERS
+from .measurements import configured
 from .epex import ATTRIBUTION, PRICE_KEYS
 from .entity import BalansEntity
 from .live import SUMMARY_FIELDS
@@ -89,23 +89,19 @@ async def async_setup_entry(hass, entry, async_add_entities):
 
 
     installation = entry.data.get("installation")
-    if installation:
+    if installation and configured(entry.data) and "recorder" in hass.config.components:
         scope = sha256(installation.encode()).hexdigest()[:16]
-        path = Path(hass.config.path(f".balans-feed-{entry.entry_id}-{scope}.json.gz"))
-        if await hass.async_add_executor_job(path.is_file):
-            battery = BatteryCoordinator(hass, entry, path, results)
-            await battery.async_refresh()
-            async_add_entities([BatterySensor(battery, entry.entry_id, SensorEntityDescription(
-                key="battery_result", translation_key="battery_result",
-                native_unit_of_measurement="EUR", suggested_display_precision=2,
-            ))])
-
-
-            async_add_entities(ContractSensor(battery, entry.entry_id, SensorEntityDescription(
-                key="battery_total_"+field, translation_key="battery_total_"+field,
-                native_unit_of_measurement="EUR", suggested_display_precision=2,
-                device_class=SensorDeviceClass.MONETARY, state_class=SensorStateClass.TOTAL,
-            )) for field in ("result", "trading", "savings", "spent"))
+        battery = BatteryCoordinator(hass, entry, f"balans-feed-{entry.entry_id}-{scope}", results)
+        await battery.async_refresh()
+        async_add_entities([BatterySensor(battery, entry.entry_id, SensorEntityDescription(
+            key="battery_result", translation_key="battery_result",
+            native_unit_of_measurement="EUR", suggested_display_precision=2,
+        ))])
+        async_add_entities(ContractSensor(battery, entry.entry_id, SensorEntityDescription(
+            key="battery_total_"+field, translation_key="battery_total_"+field,
+            native_unit_of_measurement="EUR", suggested_display_precision=2,
+            device_class=SensorDeviceClass.MONETARY, state_class=SensorStateClass.TOTAL,
+        )) for field in ("result", "trading", "savings", "spent"))
 
 
 class ContractSensor(BalansEntity, SensorEntity):
