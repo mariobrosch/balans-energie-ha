@@ -1,4 +1,4 @@
-# Balans Energie 0.12.0b15 · unpublished beta
+# Balans Energie 0.12.0
 
 ## Changes
 - Adds contract reporting, price quality, daily and cumulative charts and four signed EUR totals for installations with a private battery feed.
@@ -11,4 +11,4 @@ A clean installation exposes 29 entities. The optional private meter collector r
 
 ## Local checks
 Home Assistant 2026.12.1 and 2026.12.3 passed isolated ZIP installation, UI config flow with simulated credentials, entity registration, reload, unload and shutdown. HACS manifest schemas passed. Hassfest passed without warnings. All 82 unit tests passed.
-The HACS action downloader retrieved public main (0.11.0) from GitHub and the unpublished 0.12.0b15 archive via loopback HTTP. All 32 component files matched byte for byte. GitHub checks and a public candidate download remain pending. No real external uploads were tested. Financial values are indicative.
+The HACS action downloader retrieved public main (0.11.0) from GitHub and the unpublished 0.12.0b15 archive via loopback HTTP. All 32 component files matched byte for byte. The beta passed GitHub checks and installed through Marketplace on Home Assistant 2026.12.3. No real external uploads were tested. Financial values are indicative.
