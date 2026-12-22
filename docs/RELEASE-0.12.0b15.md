@@ -10,5 +10,5 @@ Back up Home Assistant first. The local ZIP contains the custom_components direc
 A clean installation exposes 29 entities. The optional private meter collector requires separate setup. Check contract start and meter coverage before interpreting estimates. No existing Energy statistics are rewritten. Keep sharing off or offline while another publisher is active. To revert, restore the backup and previous component version.
 
 ## Local checks
-Home Assistant 2026.12.1 and 2026.12.3 passed isolated ZIP installation, UI config flow with simulated credentials, entity registration, reload, unload and shutdown. HACS manifest schemas passed. Hassfest found zero invalid integrations and reported a CONFIG_SCHEMA warning for the conditional declaration supporting standalone imports.
-The actual HACS download and GitHub checks remain pending. No real external uploads were tested. Financial values are indicative.
+Home Assistant 2026.12.1 and 2026.12.3 passed isolated ZIP installation, UI config flow with simulated credentials, entity registration, reload, unload and shutdown. HACS manifest schemas passed. Hassfest passed without warnings. All 82 unit tests passed.
+The HACS action downloader retrieved public main (0.11.0) from GitHub and the unpublished 0.12.0b15 archive via loopback HTTP. All 32 component files matched byte for byte. GitHub checks and a public candidate download remain pending. No real external uploads were tested. Financial values are indicative.

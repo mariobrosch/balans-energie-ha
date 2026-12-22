@@ -1,13 +1,16 @@
 """Balans Energie dashboard integration."""
 from pathlib import Path
 from typing import TYPE_CHECKING
-from importlib.util import find_spec
 
 # The standalone meter collector also imports this package without HA installed.
-if find_spec("homeassistant") is not None:
+try:
     from homeassistant.helpers import config_validation as cv
+except ModuleNotFoundError as exc:
+    if exc.name != "homeassistant":
+        raise
+    cv = None
 
-    CONFIG_SCHEMA = cv.config_entry_only_config_schema("balans_energie")
+CONFIG_SCHEMA = cv.config_entry_only_config_schema("balans_energie") if cv else None
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
