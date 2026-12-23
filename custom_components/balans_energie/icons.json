@@ -58,6 +58,9 @@
       "epex_tomorrow": {
         "default": "mdi:currency-eur"
       },
+      "epex_next_24h": {
+        "default": "mdi:currency-eur"
+      },
       "effective_import": {
         "default": "mdi:currency-eur"
       },

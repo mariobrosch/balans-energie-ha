@@ -116,6 +116,9 @@
       "epex_tomorrow": {
         "name": "EPEX minimum morgen"
       },
+      "epex_next_24h": {
+        "name": "EPEX minimum komende 24 uur"
+      },
       "effective_import": {
         "name": "Effectieve afnameprijs (indicatief)"
       },

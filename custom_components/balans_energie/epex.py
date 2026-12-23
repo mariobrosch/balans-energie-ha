@@ -7,7 +7,7 @@ URL = "https://api.energy-charts.info/price"
 ATTRIBUTION = "Energy-Charts.info / Bundesnetzagentur | SMARD.de · CC BY 4.0"
 NL = ZoneInfo("Europe/Amsterdam")
 TARIFFS = ("import_tax", "import_fee", "import_vat", "export_tax", "export_fee", "export_vat")
-PRICE_KEYS = ("epex_price", "epex_tomorrow", "effective_import", "effective_export")
+PRICE_KEYS = ("epex_price", "epex_tomorrow", "effective_import", "effective_export", "epex_next_24h")
 
 
 def query(now):
@@ -34,7 +34,7 @@ def parse_prices(data):
 def select(values, prices, now, config):
     start = int(now.timestamp()) // 900 * 900
     tomorrow = now.astimezone(NL).date() + timedelta(days=1)
-    history, forecast = [], []
+    history, forecast, next_24h = [], [], []
     for stamp, price in sorted(prices.items()):
         moment = datetime.fromtimestamp(stamp, timezone.utc)
         point = {"start": moment.isoformat(), "value": str(price)}
@@ -42,9 +42,13 @@ def select(values, prices, now, config):
             history.append(point)
         if moment.astimezone(NL).date() == tomorrow:
             forecast.append(point)
+        if start <= stamp < start + 96 * 900:
+            next_24h.append(point)
     spot = prices.get(start)
     values.update(epex_price=spot, epex_history=history, epex_forecast=forecast,
-                  epex_tomorrow=min((Decimal(p["value"]) for p in forecast), default=None))
+                  epex_tomorrow=min((Decimal(p["value"]) for p in forecast), default=None),
+                  epex_next_24h=min((Decimal(p["value"]) for p in next_24h), default=None),
+                  epex_next_24h_prices=next_24h)
     for direction, key, source in (
         ("import", "selected_import", values["import_source"]),
         ("export", "indicative_export", "Tenergy"),

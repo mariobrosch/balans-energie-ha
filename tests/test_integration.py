@@ -114,7 +114,10 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
             sensors, binary = [], []
             await setup_sensors(self.hass, entry, sensors.extend)
             await setup_binary(self.hass, entry, binary.extend)
-            self.assertEqual(len(sensors), 28)
+            self.assertEqual(len(sensors), 29)
+            next_24h = next(sensor for sensor in sensors
+                            if sensor.entity_description.key == "epex_next_24h")
+            self.assertFalse(next_24h.available)
             import json
             sensors[-1].coordinator.data = {"provider_day": {"savings_vs_fixed_eur": Decimal("-0.55")}}
             self.assertEqual(sensors[-3].native_value, Decimal("-0.55"))
@@ -151,9 +154,15 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
             fetch.side_effect = PriceError("http_error")
             with patch("custom_components.balans_energie.coordinator.dt_util.utcnow", return_value=start):
                 await coordinator.async_refresh()
+            self.assertTrue(next_24h.available)
+            self.assertEqual(next_24h.native_value, Decimal("-0.05"))
+            self.assertEqual(next_24h.extra_state_attributes["prices"],
+                             [{"start": start.isoformat(), "value": "-0.05"}])
             self.assertTrue(sensors[17].available)
             self.assertEqual(sensors[17].native_value, Decimal("-0.05"))
-            self.assertFalse(sensors[21].available)
+            market_mode = next(sensor for sensor in sensors
+                               if sensor.entity_description.key == "market_mode")
+            self.assertFalse(market_mode.available)
             self.assertFalse(binary[0].is_on)
             self.assertFalse(sensors[0].available)
             self.assertEqual(sensors[4].native_value, start)

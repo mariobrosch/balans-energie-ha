@@ -49,7 +49,29 @@ class PriceTests(unittest.TestCase):
             select(values, prices, now, {})
             self.assertEqual(len(values["epex_forecast"]), count)
             self.assertEqual(len(values["epex_history"]), 96)
+            self.assertEqual(len(values["epex_next_24h_prices"]), 96)
             self.assertEqual(query(now)["end"], (now.date()+timedelta(days=1)).isoformat())
+
+    def test_next_24h_uses_available_quarters_across_midnight(self):
+        values = self.rates()
+        prices = {
+            START - 900: Decimal("-2"),
+            START: Decimal("0.18"),
+            START + 900: Decimal("0.12"),
+            START + 95 * 900: Decimal("-0.05"),
+            START + 96 * 900: Decimal("-1"),
+        }
+        select(values, prices, NOW, {})
+        self.assertEqual(
+            [point["value"] for point in values["epex_next_24h_prices"]],
+            ["0.18", "0.12", "-0.05"],
+        )
+        self.assertEqual(values["epex_next_24h"], Decimal("-0.05"))
+
+        select(values, {START: prices[START]}, NOW, {})
+        self.assertEqual(values["epex_forecast"], [])
+        self.assertEqual(len(values["epex_next_24h_prices"]), 1)
+        self.assertEqual(values["epex_next_24h"], Decimal("0.18"))
 
     def test_no_carry_forward(self):
         values = self.rates()

@@ -32,6 +32,8 @@ Select **Effective import price (estimate)** for grid consumption and **Effectiv
 
 The purple step line and EPEX market price show unadjusted Dutch day-ahead data. EPEX minimum tomorrow exposes the available quarters in its prices attribute, using Dutch calendar days. No separate integration or token is needed. A public request every 15 minutes retrieves yesterday through tomorrow without dashboard credentials. Cached prices apply only to their own quarters. Missing data leaves gaps.
 
+**EPEX minimum next 24 hours** exposes up to 96 published quarters in its `prices` attribute, starting with the current quarter. Each row has an ISO 8601 UTC `start` and an EPEX market price `value` in EUR/kWh. The sensor state is the lowest available price. Automations that need a continuous device run should check for consecutive quarters because unpublished prices are omitted.
+
 Source [Energy-Charts](https://api.energy-charts.info/) / Bundesnetzagentur | SMARD.de under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Converted from EUR/MWh to EUR/kWh.
 
 ## Reading the dashboard

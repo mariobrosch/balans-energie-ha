@@ -171,7 +171,7 @@ class BalansPriceSensor(BalansEntity, SensorEntity):
             return True
         if key in MARKET_KEYS:
             return super().available
-        if key in ("epex_price", "epex_tomorrow", "indicative_export"):
+        if key in ("epex_price", "epex_tomorrow", "epex_next_24h", "indicative_export"):
             return self.native_value is not None
         return (self.entity_description.key in ("last_update", "last_import", "price_age") or super().available) and (
             self.native_value is not None
@@ -233,6 +233,9 @@ class BalansPriceSensor(BalansEntity, SensorEntity):
             elif key == "epex_tomorrow":
                 attrs.pop("period_start")
                 attrs["prices"] = values["epex_forecast"]
+            elif key == "epex_next_24h":
+                attrs.pop("period_start")
+                attrs["prices"] = values["epex_next_24h_prices"]
             else:
                 attrs.update(source=values[key + "_source"], quality="indicative")
             return attrs

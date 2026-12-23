@@ -151,6 +151,7 @@ class BalansEnergieCoordinator(DataUpdateCoordinator):
         public.update(combined(public, self._market, now))
         epex.select(public, self._spot, now, {})
         for key in ("epex_price", "epex_history", "epex_tomorrow", "epex_forecast",
+                    "epex_next_24h", "epex_next_24h_prices",
                     "indicative_export", "feed_at", "selected_start"):
             self.values[key] = public[key]
 
