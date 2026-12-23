@@ -1,5 +1,7 @@
 # Balans Energie for Home Assistant
 
+[![Latest stable release](https://img.shields.io/github/v/release/mariobrosch/balans-energie-ha)](https://github.com/mariobrosch/balans-energie-ha/releases/latest)
+
 ![Balans Energie](custom_components/balans_energie/brand/icon.png)
 
 See the current imbalance value for electricity imports, the last value reported by Balans and a rolling 24-hour chart. The integration includes 29 entities by default and a dashboard card with Dutch labels. It works without Modbus.
@@ -22,7 +24,7 @@ You need Home Assistant 2026.12.1 or later and a Balans Energie dashboard accoun
 
 For manual installation, copy `custom_components/balans_energie` into `config/custom_components/`, restart Home Assistant and continue from step 3.
 
-## Energy dashboard in 0.11.0
+## Home Assistant Energy dashboard
 
 Select **Effective import price (estimate)** for grid consumption and **Effective export price (estimate)** for grid return. Both are current EUR/kWh prices. Keep your existing cumulative kWh meters. The source attribute shows which price was used.
 
@@ -42,7 +44,7 @@ The integration requests the Balans price list once a minute. The original entit
 
 After a restart the integration reconstructs the latest value from the available history. Age starts at `updatedAt` when available, otherwise at the quarter start. The `age_source` attribute identifies which timestamp was used.
 
-### Market estimates in 0.10.0
+### Market estimates
 
 A separate session reads the [public Tenergy chart](https://services.tenergy.nl/public.aspx/actualimbalanceprices) at most once every five minutes per installation, without Balans credentials. The original sensors and count still use Balans data exclusively.
 
@@ -94,7 +96,7 @@ reviewed revisions and the separate attribution for electricity price data.
 
 ## Experimental market signals
 
-The four additional sensors leave the 0.11.0 Energy estimates unchanged. Those legacy estimates can still fall back to spot prices without a confirmed plan.
+The experimental market signals are separate from the Energy dashboard price estimates. The Energy estimates can fall back to spot prices without a confirmed plan.
 
 * **Observed market signals** lists positive directions. Check the four attributes for import and export under aFRR and dynamic plans. Null means missing evidence. Complete empty discovery means no activation observed through the indicated time. A plan is not a measured flow.
 * **Export imbalance raw value** and the raw attributes preserve dashboard numbers without assuming a billing unit.
@@ -106,7 +108,7 @@ If login returns no installation ID, the summary checks the customer index for a
 
 Run `python -m unittest discover -s tests` with requirements-dev.txt installed. Open tests/card.html via a local HTTP server to run the browser checks.
 
-## Test release 0.12.0b5
+## Provider results and settlement checks
 
 The provider day, month and year sensors show savings against a fixed contract as reported by Balans. Their attributes include the alternative dynamic comparison, energy and monetary amounts when available. They are snapshots, not cumulative meters. Each period is requested separately with VAT and delivery included. The day sensor uses the latest processed day within the current month. An empty month leaves the day unknown. Do not sum daily comparisons to estimate monthly results.
 
