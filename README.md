@@ -87,6 +87,11 @@ Install `requirements-dev.txt` in a separate virtual environment and run `python
 
 The code and project icon are available under the [MIT license](LICENSE).
 
+BEVCC, BE Dashboard and BE Mijnbatterij were consulted for behavior and
+interoperability. This integration does not bundle their source files. The
+[third-party sources and licensing notes](docs/THIRD_PARTY.md) record the
+reviewed revisions and the separate attribution for electricity price data.
+
 ## Experimental market signals
 
 The four additional sensors leave the 0.11.0 Energy estimates unchanged. Those legacy estimates can still fall back to spot prices without a confirmed plan.
