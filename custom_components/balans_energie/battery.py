@@ -5,7 +5,6 @@ from statistics import median
 
 from .finance import Flow, Stock, account
 from .history import MIN_QUARTER_COVERAGE, NL, ZERO, _amount, capacity, day_bounds
-from .mijnbatterij import drafts
 
 
 def fit(rows, start, end):
@@ -100,7 +99,7 @@ def replay_anchor(rows, start):
     return anchor
 
 
-def calculate(data, now, status=None, outbox=None, days=None, *, resume=None, fit_end=None):
+def calculate(data, now, status=None, days=None, *, resume=None, fit_end=None):
     rows = {int(k):v for k,v in data["rows"].items()}
     anchor = replay_anchor(rows, data["anchor"])
     end = max(rows)+900
@@ -145,7 +144,6 @@ def calculate(data, now, status=None, outbox=None, days=None, *, resume=None, fi
         grid_cost = ZERO
         grid_known = True
         opening_cost = stock.cost
-        intervals = []
         for stamp,q in zip(range(t,stop,900),block,strict=True):
             if q["covered"] < MIN_QUARTER_COVERAGE or not q.get("price"):
                 raise ValueError("Missing interval")
@@ -174,9 +172,6 @@ def calculate(data, now, status=None, outbox=None, days=None, *, resume=None, fi
                 trading += result["trading"]
                 spent += result["charge_expense"] + result["foregone_export"]
                 released += result["released_cost"]
-            intervals.append(dict(start=datetime.fromtimestamp(stamp,NL).isoformat(),
-                                  charged=q["dc_in"], discharged=q["dc_out"],
-                                  **{"import": q["grid_in"], "export": q["grid_out"]}))
         soc = block[-1]["soc"]
         if soc is None or not 0 <= soc <= 100:
             raise ValueError("Missing SOC")
@@ -196,10 +191,6 @@ def calculate(data, now, status=None, outbox=None, days=None, *, resume=None, fi
             days[label].update(grid_cost=float(grid_cost) if grid_known else None,
                                stock_change=float(stock.cost-opening_cost),
                                charged=sums["dc_in"], discharged=sums["dc_out"])
-        if outbox is not None:
-            messages = drafts(label, dict(day, intervals=intervals), partial=stop != midnight)
-            path = "/api/live" if stop != midnight else "/api/results/daily"
-            outbox[label] = (path, messages[path], day["coverage"], estimated, reference)
         t = stop
     day = daily[-1]
     return {**day, **(status or {}), "stamp":end, "through":datetime.fromtimestamp(end, NL).isoformat(),
@@ -209,10 +200,10 @@ def calculate(data, now, status=None, outbox=None, days=None, *, resume=None, fi
             "eta_in":eta_in, "eta_out":eta_out, "cycle":eta_in*eta_out*float(ratio),
             "capacity":full_out, "opening_kwh":float(initial.energy),
             "opening_cost":float(initial.cost), "opening_share":float(remaining),
-            "simulated":0, "uploaded":False, "quality":"indicative"}
+            "quality":"indicative"}
 
 
-def priced_result(data, now, cache, history, outbox=None, archive=None, contract=None, provider=None):
+def priced_result(data, now, cache, history, archive=None, contract=None, provider=None):
     from .direct import attach_prices
     status = attach_prices(data, cache, history)
     rows = {int(key): row for key, row in data["rows"].items()}
@@ -236,7 +227,7 @@ def priced_result(data, now, cache, history, outbox=None, archive=None, contract
     unpriced = [t for t, row in rows.items() if anchor <= t < end and row["quality"] == "missing"]
     days = {}
     try:
-        result = calculate(data, now, status, outbox, days)
+        result = calculate(data, now, status, days)
     except ValueError:
         if not gaps and not unpriced:
             raise
@@ -258,7 +249,7 @@ def priced_result(data, now, cache, history, outbox=None, archive=None, contract
             if gaps:
                 recovered["historical_measurement_gap"] = status["measurement_gap"]
             try:
-                resumed = calculate(data, now, recovered, days=resumed_days, resume=resume, fit_end=fit_end)
+                resumed = calculate(data, now, recovered, resumed_days, resume=resume, fit_end=fit_end)
             except (ValueError, KeyError, TypeError, ArithmeticError):
                 pass
             else:

@@ -181,50 +181,21 @@
     },
     "preview_history": {
       "name": "Replay local battery history",
-      "description": "Calculate battery results and simulate Mijnbatterij from the local history file. No data is sent."
-    },
-    "mijnbatterij_day": {
-      "name": "Preview or share a Mijnbatterij day",
-      "description": "Check differences first. Only sync reads the remote day. Repeat within ten minutes with token and confirmation to share. Other writers are protected.",
-      "fields": {
-        "entry_id": {
-          "name": "Entry"
-        },
-        "date": {
-          "name": "Date"
-        },
-        "token": {
-          "name": "Preview token"
-        },
-        "confirm": {
-          "name": "Send this day"
-        }
-      }
+      "description": "Calculate battery results from the local history file."
     }
   },
   "options": {
     "step": {
       "init": {
-        "title": "Balans Energie · Mijnbatterij",
-        "description": "API key stored: {key_status} (✓ = yes, — = no). Leave blank to retain. Only sync shares data. Stop other writers first. Earnings, savings, SOC and quarter energy may be public. Offline is local only. Contract start sets the reporting start.",
+        "title": "Balans Energie · Battery calculation",
         "data": {
-          "mb_mode": "Mode",
-          "api_key": "API key",
           "be_all_in": "Use BE Mijnbatterij all-in instead of manual rates",
           "be_net_metering": "BE all-in: net metering through 2026",
-          "automatic": "Automatically send live and closed days",
-          "corrections": "Correct own daily results when prices improve",
-          "confirm": "I consent to sharing and have stopped other writers",
-          "contract_start": "Contract start",
-          "remove_key": "Delete saved key"
+          "contract_start": "Contract start"
         }
       }
     },
     "error": {
-      "consent": "Confirm sharing.",
-      "key_required": "Enter an API key.",
-      "other_writer": "BE Mijnbatterij is already configured.",
-      "no_installation": "Select an installation first.",
       "invalid_date": "Choose today or an earlier date."
     }
   }

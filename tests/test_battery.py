@@ -37,8 +37,6 @@ class BatteryTests(unittest.TestCase):
         self.assertAlmostEqual(result["eta_in"], .9)
         self.assertAlmostEqual(result["eta_out"], .9)
         self.assertAlmostEqual(result["opening_kwh"], 24)
-        self.assertEqual(result["simulated"], 0)
-        self.assertFalse(result["uploaded"])
         self.assertEqual(result["quarters"], 2)
         self.assertAlmostEqual(result["previous"]["result"], 8.64*.2-12*.1)
         self.assertEqual(result, calculate(json.loads(json.dumps(data)), now))
@@ -134,7 +132,7 @@ class BatteryTests(unittest.TestCase):
             if int(stamp) != unpriced:
                 cache.setdefault(day, {"TenneT": {}})["TenneT"][stamp] = [.1, .2]
         archive = {}
-        result = priced_result(data, now, cache, {}, archive=archive)
+        result = priced_result(data, now, cache, {}, archive)
         self.assertEqual(result["resumed_at"], datetime.fromtimestamp(unpriced + 1800, NL).isoformat())
         self.assertEqual(result["stamp"], now)
         self.assertEqual(result["quarters"], 4)

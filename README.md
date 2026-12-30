@@ -139,11 +139,11 @@ data:
 
 All example values are fictional. Use explicit opening DC stock and cost, measured efficiencies, AC energy in kWh and applicable buy/sell prices in EUR/kWh. Start at Amsterdam midnight, using timestamps with offset, in quarter-hour order. Provide 92, 96 or 100 quarters as applicable. A missing interval, energy imbalance or reversal within a quarter stops the calculation. PV serves load before charging. PV charging incurs foregone export income. Charging expenses remain in stock until discharge at weighted average cost. Losses are energy quantities and are not deducted again. No fixed charges, depreciation or unverified bonuses are included.
 
-There is no automatic conversion from the selected meters to a validated inventory, no Mijnbatterij transfer from this preview. Existing integrations and writers remain independent.
+This preview uses the supplied inventory and runs locally.
 
 ## Offline history rehearsal
 
-The admin action `balans_energie.preview_history` is a local replay for an isolated test configuration. It reads a prepared `balans_energie_replay.json.gz` in the HA config directory. There is no background job, automatic data sharing or HTTP transport. Do not put credentials in the fixture. The output contains estimates and mock decisions. Neither `test` nor `invalid` triggers any external request.
+The admin action `balans_energie.preview_history` is a local replay for an isolated test configuration. It reads a prepared `balans_energie_replay.json.gz` in the HA config directory. There is no background job, automatic data sharing or HTTP transport. Do not put credentials in the fixture. The output contains local battery estimates.
 
 The private input contains consecutive completed days, ordered cumulative battery meters and SOC, signed battery DC and inverter AC power (positive discharge), grid power (positive import), bare quarter prices, and a dated fee and multiplier. Use only a separate AC solar installation or a dataset where the inverter power is isolated from PV. Prices are EUR/kWh, power W, energy kWh, times Unix seconds and dates Amsterdam local dates. For the conversion from an already filtered local extract see `tools/prepare_history.py`. The start date is inclusive and the end date exclusive. The two days before the analysis provide a replacement-cost scenario. Do not treat it as the original purchase cost.
 
@@ -162,31 +162,17 @@ Keep all six sensors in Recorder. The first calculation needs two days for openi
 stock and enough complete charge and discharge observations to fit efficiency.
 Missing readings and prices can make the battery result unavailable. The configured
 import and export adjustments apply to bare prices. Without adjustments, results
-are labelled as a reference and are ineligible for automatic Mijnbatterij sharing.
+are labelled as a reference.
 A previous installation can retire the standalone collector when the sensors have
 been selected and the Recorder calculation has been verified.
 
 The model fits separate charge and discharge energy per SOC point over up to 28 completed days. It uses the median of one-, two- and three-hour fits. At local midnight the energy is reconciled to measured SOC while remaining costs carry forward. Prior-day charging prices approximate unknown initial costs. Results change with better prices or calibration. Current stock is modelled between daily corrections and may differ from measured SOC. A reference price scenario is explicitly marked on the card. Estimates are unsuitable for billing or battery control.
 
-## Optional Mijnbatterij sharing
+## Upgrading from built-in Mijnbatterij publishing
 
-Use Configure on the Balans Energie entry. A working Recorder-based battery calculation is required.
-Off makes no drafts. Offline validates local drafts without a key or network request to Mijnbatterij.
-Sync requires a separate API key and consent. Stop all other publishers first, including browser scripts and other HA instances.
-Results may be public. Protect your HA configuration and backups, which include credentials.
-An empty password field retains the saved key even in local mode. Use Delete saved key to clear it. The battery result sensor reports mode, sync_status,
-last_upload, last_error, coverage and price_sources. Timestamps are local Dutch time.
+The upgrade removes the built-in Mijnbatterij upload and the `balans_energie.mijnbatterij_day` action. Home Assistant clears the old publishing settings and saved API key from the Balans Energie entry. Your contract start date, tariff options and meter configuration are retained.
 
-Automatic sync shares live totals after closed quarters and the previous day, starting with the activation date.
-It sends savings, battery result, charged/discharged energy, live SOC and grid totals, and closed-day quarter energy.
-It skips reference scenarios and coverage below 99%. All published financial results are estimates.
-Optional corrections require improved quality and matching prior uploads. The adapter checks existing days
-before posting. The remote API cannot guarantee atomic exclusion of concurrent writers.
-
-For history, run the admin action balans_energie.mijnbatterij_day with entry_id and date.
-The preview compares local and remote values in sync only. Repeat with the returned token and confirm enabled
-within ten minutes to submit one unchanged day. Unrecognized existing results are protected.
-Offline never contacts Mijnbatterij, including when confirming. No historical range is automatically imported.
+Local battery estimates continue to use Home Assistant's Recorder. If you publish to Mijnbatterij, configure the separate [BE Mijnbatterij integration](https://github.com/paqpaqpaq/be_mijnbatterij).
 
 ## Battery periods and price status
 
@@ -194,6 +180,7 @@ With show_battery enabled, show_periods displays the battery result for the day,
 Select a period for its trading and savings split. show_quality controls the price breakdown.
 Both options default to true. Calendar dates follow Europe/Amsterdam and the last closed meter quarter.
 Partial totals count only calculated days, including the current partial day when available.
+After a gap in measured power or required prices, the calculation can resume from a reliable state-of-charge reading. The card shows the restart time and labels the opening cost as estimated. Uncalculated intervals remain outside the result.
 Closed daily summaries are retained locally for the current year beyond the rolling meter window.
 Recalculation replaces summaries inside the window. No pre-installation totals are inferred.
 

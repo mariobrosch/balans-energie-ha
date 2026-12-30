@@ -308,12 +308,10 @@ class BatteryCoordinator(DataUpdateCoordinator):
         self.measurements = RecorderMeasurements(
             hass, entry, Store(hass, 1, f"{DOMAIN}.measurements.{scope}", private=True))
         self.results = results
-        from .sharing import Sharing
         self.market = entry.runtime_data
         self.market.battery = self
         self.totals_store = Store(hass, 1, "balans_energie.totals." + scope, private=True)
         self.totals = None
-        self.sharing = Sharing(hass, entry, scope)
         self.cache = None
         self.store = Store(hass, 1, f"{DOMAIN}.direct.{scope}", private=True)
         self._pause = {}
@@ -422,9 +420,8 @@ class BatteryCoordinator(DataUpdateCoordinator):
             if self.totals is None:
                 self.totals = await self.totals_store.async_load() or {}
             totals = self.totals.copy()
-            jobs = {} if self.sharing.mode in ("offline", "sync") else None
             result = await self.hass.async_add_executor_job(
-                priced_result, data, now, self.cache, self.market._history or {}, jobs, totals,
+                priced_result, data, now, self.cache, self.market._history or {}, totals,
                 self.config_entry.options.get("contract_start"), self.results.closed_days)
             gap = result.get("measurement_gap")
             if gap and "result" not in result and self.data:
@@ -434,18 +431,7 @@ class BatteryCoordinator(DataUpdateCoordinator):
             if totals != self.totals:
                 self.totals = totals
                 self.totals_store.async_delay_save(lambda: self.totals, 5)
-            sharing = self.sharing
-            result.update(sharing.prepare(jobs))
-            if sharing.mode == "sync" and (not sharing.task or sharing.task.done()):
-                sharing.task = self.config_entry.async_create_background_task(
-                    self.hass, self._publish(), "Mijnbatterij sync", eager_start=False)
             return result
         except (ValueError, KeyError, TypeError, ArithmeticError, OSError, EOFError,
                 AttributeError, IndexError):
             raise UpdateFailed("Direct battery prices or measurements incomplete") from None
-
-    async def _publish(self):
-        await self.sharing.run()
-        if self.data:
-            self.data.update(self.sharing.status)
-            self.async_update_listeners()

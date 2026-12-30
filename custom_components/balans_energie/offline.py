@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 
 from .history import replay
-from .mijnbatterij import drafts, simulate
 
 FILE = "balans_energie_replay.json.gz"
 
@@ -18,11 +17,7 @@ def run_file(path):
         raise ValueError("Replay input too large")
     data = json.loads(raw)
     report = replay(data)
-    ledger = {}
-    for label, day in report["days"].items():
-        messages = drafts(label, day)
-        day["simulation"] = {key: simulate(ledger, key, body, day["coverage"])
-                             for key, body in messages.items()}
+    for day in report["days"].values():
         day["quarters"] = len(day.pop("intervals"))
     return report
 
