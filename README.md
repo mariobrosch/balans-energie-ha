@@ -42,13 +42,6 @@ The dashboard card and editor follow your Home Assistant profile language. Dutch
 
 A separate session reads the [public Tenergy chart](https://services.tenergy.nl/public.aspx/actualimbalanceprices) at most once every five minutes per installation, without Balans credentials. The original sensors and count still use Balans data exclusively.
 
-| Additional sensor | What it shows |
-|---|---|
-| Import with estimates | Balans takes priority, including zero and negative values. Tenergy fills missing quarters. |
-| Indicative export | The Tenergy export estimate in EUR/kWh, independent of imports. |
-| Import source | Balans, Tenergy or `none`. The `history` attribute contains the combined chart data. |
-| Import quality | `reported`, `provisional`, `stale`, `unknown`, `indicative` or `missing`. |
-
 Orange bars show Tenergy estimates. The chart provisionally compares raw Balans values with Tenergy prices converted to EUR/kWh. It assumes a three-minute delay, so a reading at 12:02 belongs to the 11:45–12:00 quarter. The next quarter may initially appear empty. Current estimates expire after ten minutes or at the next quarter boundary. If the Balans request fails, the combined sensors become unavailable. Even a reported value may differ from the final invoice.
 
 For multiple accounts, select a dashboard in the card editor or leave the selection automatic to switch on the card.
@@ -169,6 +162,47 @@ A previous installation can retire the standalone collector when the sensors hav
 been selected and the Recorder calculation has been verified.
 
 The model fits separate charge and discharge energy per SOC point over up to 28 completed days. It uses the median of one-, two- and three-hour fits. At local midnight the energy is reconciled to measured SOC while remaining costs carry forward. Prior-day charging prices approximate unknown initial costs. Results change with better prices or calibration. Current stock is modelled between daily corrections and may differ from measured SOC. A reference price scenario is explicitly marked on the card. Estimates are unsuitable for billing or battery control.
+
+## Entities
+
+Balans Energie creates 26 entities by default per configured account. Selecting one or more local meters adds the meter coverage sensor. A known installation ID, Recorder and six distinct configured battery meters also enable the five battery result sensors. The table uses the integration's stable `balans_key` where exposed; Home Assistant assigns the entity IDs and displays names in your profile language.
+
+| Entity | Key | What it shows |
+|---|---|---|
+| Connection | `connection` | Binary sensor that is on when the main Balans price poll succeeds. A successful poll can still return a quarter without a price. |
+| Last successful update | `last_update` | Timestamp of the latest successful Balans price refresh. It records when the integration fetched the list, which can differ from when Balans last changed a particular price. |
+| Quarters with import imbalance value | `price_count` | Counts the priced quarters up to now in the Balans price list. The `history` attribute contains the quarter start, raw price and provisional flag. |
+| Import imbalance (raw value) | `onbalans_import` | Raw Balans import imbalance for the current quarter, with quarter boundaries and provider status when present. It has no assumed billing unit and is unavailable if Balans has no current value. |
+| Last known import imbalance | `last_import` | Most recent priced Balans quarter found in the price list or retained since startup. The period attributes identify how far back it comes from. |
+| Price age | `price_age` | Age of the last known Balans price in whole minutes. It uses the provider's `updatedAt` timestamp when available and otherwise uses the quarter start, as indicated by `age_source`. |
+| Import with estimates | `selected_import` | Current Balans import value with a Tenergy estimate when Balans has no price. The attributes identify the source, quality and quarter. |
+| Indicative export | `indicative_export` | Current Tenergy export estimate in EUR/kWh. It can update independently of Balans and is unavailable when there is no recent estimate for this quarter. |
+| Import source | `import_source` | Identifies the current selected import source as Balans, Tenergy or `none`. Its `history` attribute supplies the card with combined quarter history. |
+| Import quality | `import_quality` | Classifies the selected import as reported, provisional, stale, unknown, indicative or missing. Use it with the source to interpret a displayed value. |
+| Effective import price (estimate) | `effective_import` | Current EUR/kWh estimate for grid consumption. It applies the configured import tax, fee and VAT to the selected Balans or Tenergy price. |
+| Effective export price (estimate) | `effective_export` | Current EUR/kWh estimate for electricity returned to the grid. It applies the configured export tax, fee and VAT to the Tenergy estimate. |
+| Observed market signals | `market_mode` | Describes the current quarter's observed aFRR activations and dynamic plans when the evidence is recent enough. Attributes expose the four direction flags, raw market fields and historical coverage. |
+| Indicative market import | `market_import` | Current import indication in EUR/kWh when recent market evidence allows a Tenergy estimate. It is unknown when evidence is missing or a dynamic plan prevents that estimate. |
+| Indicative market export | `market_export` | Current export indication in EUR/kWh based on recent market evidence and the applicable Tenergy side. It is unknown when the evidence or a valid indication is missing. |
+| Average import price (last 24 hours) | `average_import_24h` | Average purchase price in EUR/kWh from the rolling Balans summary. The summary requires an installation ID and is fetched separately from quarter prices. |
+| Average export price (last 24 hours) | `average_export_24h` | Average export price in EUR/kWh reported by Balans over the rolling window. It summarizes electricity sold. |
+| Purchase price of sold energy (last 24 hours) | `matched_price_24h` | Purchase price in EUR/kWh for the energy that Balans matches to later sales. The matching rules are determined by Balans. |
+| Highest export price (last 24 hours) | `highest_export_24h` | Highest export price in EUR/kWh in the provider's rolling summary. The window moves as the summary updates. |
+| Lowest import price (last 24 hours) | `lowest_import_24h` | Lowest import price in EUR/kWh in the provider's rolling summary. It describes the previous 24 hours. |
+| Imported energy (last 24 hours) | `import_energy_24h` | Imported kWh reported by Balans in its rolling summary. It can decrease as older consumption leaves the window. |
+| Exported energy (last 24 hours) | `export_energy_24h` | Exported kWh reported by Balans in its rolling summary. It measures the current 24-hour window. |
+| Matched energy (last 24 hours) | `matched_energy_24h` | kWh that Balans matches between purchase and sale in the rolling summary. Read it alongside the purchase price of sold energy. |
+| Savings versus fixed · latest day | `provider_day` | Savings in EUR versus a fixed contract for the latest fully processed day in the current month. The attributes give the actual date and may include a TenneT price comparison. |
+| Savings versus fixed · month | `provider_month` | Balans-reported savings in EUR versus a fixed contract for the processed part of the current month. The attributes identify the days included and other amounts supplied by Balans. |
+| Savings versus fixed · year | `provider_year` | Balans-reported savings in EUR versus a fixed contract for the processed part of the current year. Its attributes include the number of completed periods and the reporting cutoff. |
+| Available local meters | `meter_coverage` | Percentage of configured meters with a recent reading in a supported unit. Attributes show normalized current readings; historical quarter coverage is calculated separately. |
+| Estimated battery result | `battery_result` | Local estimate in EUR for the latest calculation day or partial day. It exposes trading, savings, stock estimates, gaps and the resume time after an interruption. |
+| Battery result since contract start | `battery_total_result` | Sum in EUR of calculated trading and self-consumption results since the reporting start. It uses the days and partial periods the calculation could cover. |
+| Trading result since contract start | `battery_total_trading` | Cumulative estimated net result in EUR from battery exports. It accounts for the stored energy cost released by those exports. |
+| Self-consumption savings since contract start | `battery_total_savings` | Cumulative estimated net savings in EUR from using battery energy at home. It accounts for avoided grid imports and the stored energy cost used. |
+| Charge costs including forgone export since contract start | `battery_total_spent` | Cumulative estimated charging costs in EUR, including grid charging and the export revenue forgone by charging from surplus power. The battery result accounts for those costs as stored energy is discharged. |
+
+States can be `unknown` or `unavailable` when a source has no value, current market evidence has expired, a provider request failed or the meter history has a gap. These states can clear with the next usable quarter or provider update. The rolling energy summaries are snapshots and should not be used as cumulative meters.
 
 ## Upgrading from built-in Mijnbatterij publishing
 
