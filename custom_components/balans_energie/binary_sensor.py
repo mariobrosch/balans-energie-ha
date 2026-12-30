@@ -27,8 +27,3 @@ class BalansBinarySensor(BalansEntity, BinarySensorEntity):
     @property
     def is_on(self):
         return self.coordinator.last_update_success
-
-    @property
-    def extra_state_attributes(self):
-        return {"balans_entry": self.coordinator.config_entry.entry_id,
-                "balans_key": "connection"}

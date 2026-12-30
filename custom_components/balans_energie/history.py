@@ -3,13 +3,13 @@ from bisect import bisect_right
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from math import isfinite
-from zoneinfo import ZoneInfo
 
+from .const import NL
 from .finance import Stock, Flow, account
 
-NL = ZoneInfo("Europe/Amsterdam")
 D = Decimal
 ZERO = D(0)
+MIN_QUARTER_COVERAGE = 810
 
 
 def day_bounds(label):
@@ -47,7 +47,7 @@ def reading(series, stamp, age):
     return series[i-1][1]
 
 
-def integrate(series, start, end):
+def integrate(series, start, end, *, missing=None):
     """Split at each change, retaining order of reversals. Cap holds at 90 s."""
     keys = ("dc", "ac", "grid")
     indices = {k: bisect_right(series[k], start, key=lambda r: r[0]) for k in keys}
@@ -71,6 +71,8 @@ def integrate(series, start, end):
         seconds = stop-t
         t = stop
         if len(values) != 3:
+            if missing is not None:
+                missing.update(k for k in keys if k not in values)
             continue
         totals["covered"] += seconds
         dc, ac, grid = (values[k]*seconds/3600000 for k in keys)

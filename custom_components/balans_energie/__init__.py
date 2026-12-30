@@ -2,6 +2,8 @@
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from .const import DOMAIN
+
 # The standalone meter collector also imports this package without HA installed.
 try:
     from homeassistant.helpers import config_validation as cv
@@ -10,7 +12,7 @@ except ModuleNotFoundError as exc:
         raise
     cv = None
 
-CONFIG_SCHEMA = cv.config_entry_only_config_schema("balans_energie") if cv else None
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN) if cv else None
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
@@ -22,7 +24,6 @@ async def async_setup(hass: "HomeAssistant", config: dict) -> bool:
     from homeassistant.components.frontend import add_extra_js_url
     from homeassistant.components.http import StaticPathConfig
     from homeassistant.loader import async_get_integration
-    from .const import DOMAIN
 
     version = (await async_get_integration(hass, DOMAIN)).version
     url = "/balans_energie/balans-energie-card.js"
@@ -39,12 +40,10 @@ async def async_setup(hass: "HomeAssistant", config: dict) -> bool:
     from .offline import register_replay
 
     register_replay(hass)
-    from .sharing import register_history
-    register_history(hass)
 
     async def preview_day(call):
         try:
-            return preview(call.data["scenario"])
+            return await hass.async_add_executor_job(preview, call.data["scenario"])
         except (ValueError, KeyError, TypeError, ArithmeticError, OverflowError):
             raise HomeAssistantError("Invalid local scenario") from None
 
@@ -62,6 +61,17 @@ async def async_setup(hass: "HomeAssistant", config: dict) -> bool:
     async_register_admin_service(hass, DOMAIN, "compare_prices", compare_prices,
                                  schema=probatio.Schema({probatio.Optional("installation"): str}),
                                  supports_response=SupportsResponse.ONLY)
+    return True
+
+
+async def async_migrate_entry(hass: "HomeAssistant", entry: "ConfigEntry") -> bool:
+    """Remove retired publishing settings, including the saved API key."""
+    if entry.version != 1:
+        return False
+    if entry.minor_version == 1:
+        retired = {"api_key", "mb_mode", "automatic", "corrections", "mb_since", "mb_installation"}
+        options = {key: value for key, value in entry.options.items() if key not in retired}
+        hass.config_entries.async_update_entry(entry, options=options, minor_version=2)
     return True
 
 
@@ -92,15 +102,15 @@ async def async_setup_entry(hass: "HomeAssistant", entry: "ConfigEntry") -> bool
 
 
 def _remove_retired_entities(hass, entry):
-    """Clean up the five telemetry entities from 0.9.0 and 0.9.1."""
+    """Remove retired dashboard entities."""
     from homeassistant.helpers import entity_registry as er
-    from .const import DOMAIN
 
     registry = er.async_get(hass)
     retired = {
         f"{entry.entry_id}_{key}" for key in (
             "battery_soc", "battery_power", "house_power",
             "websocket_connection", "last_live_sample",
+            "epex_price", "epex_tomorrow", "epex_next_24h", "raw_export",
         )
     }
     for entity in er.async_entries_for_config_entry(registry, entry.entry_id):

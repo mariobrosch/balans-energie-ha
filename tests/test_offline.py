@@ -1,17 +1,5 @@
-import json
 import unittest
-from datetime import datetime
-from custom_components.balans_energie.history import NL, capacity, day_bounds, integrate
-from custom_components.balans_energie.mijnbatterij import drafts, simulate
-
-
-def sample(label="2026-10-25"):
-    start, end = day_bounds(label)
-    return drafts(label, dict(intervals=[
-        dict(start=datetime.fromtimestamp(t, NL).isoformat(), charged=0.25, discharged=0.1,
-             **{"import": 0.4, "export": 0.12}, password="not-exported")
-        for t in range(start, end, 900)],
-        result=-1.755, savings=-0.2, observed_soc=60, cookie="not-exported"))
+from custom_components.balans_energie.history import capacity, day_bounds, integrate
 
 
 class OfflineTests(unittest.TestCase):
@@ -34,34 +22,6 @@ class OfflineTests(unittest.TestCase):
         self.assertEqual([r[0] for r in runs],["in","out"])
         self.assertAlmostEqual(totals["battery_export"],0.01)
         self.assertAlmostEqual(totals["grid_charge"],0.01)
-
-    def test_contract(self):
-        for label,n in [("2026-03-29",92),("2026-06-01",96),("2026-10-25",100)]:
-            payload = sample(label)
-            self.assertNotIn("not-exported",json.dumps(payload))
-            daily = payload["/api/results/daily"]
-            self.assertEqual(daily["batteryResult"],"-1.76")
-            self.assertEqual(len(daily["intervals"]), n)
-            self.assertEqual(len(set(row["start"] for row in daily["intervals"])),n)
-            for msg in payload.values():
-                self.assertTrue(msg["test"] and msg["invalid"])
-
-    def test_restart_errors_and_revisions(self):
-        for path,body in sample().items():
-            ledger = {}
-            for code,expected in [(401,"auth_error"),(403,"auth_error"),(429,"retry_later"),
-                                  (500,"retry_later"),(503,"retry_later"),(400,"rejected")]:
-                self.assertEqual(simulate(ledger,path,body,.9,code),expected)
-                self.assertFalse(ledger)
-            self.assertEqual(simulate(ledger,path,body,.9),"new_preview")
-            ledger = json.loads(json.dumps(ledger))
-            self.assertEqual(simulate(ledger,path,body,.9),"duplicate")
-            revised = dict(body,batteryResult="0.50")
-            self.assertEqual(simulate(ledger,path,revised,.7),"lower_quality")
-            self.assertEqual(simulate(ledger,path,revised,1),"revision_preview")
-            with self.assertRaises(ValueError):
-                simulate(ledger,path,dict(body,test=False),1)
-
 
 def scenario():
     label = "2026-12-17"

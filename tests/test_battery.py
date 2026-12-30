@@ -7,10 +7,10 @@ from custom_components.balans_energie.battery import calculate
 from custom_components.balans_energie.history import NL
 
 
-def feed():
+def feed(quarters=290):
     anchor = int(datetime(2026, 12, 17, tzinfo=NL).timestamp())
     rows = {}
-    for i in range(-96, 290):
+    for i in range(-96, quarters):
         charging = (i // 12) % 2 == 0
         ac, dc = (.25, .225) if charging else (.18, .2)
         n = i + 97
@@ -24,7 +24,7 @@ def feed():
             runs=[["in" if charging else "out", ac, ac]],
             grid_in=ac if charging else 0, grid_out=0 if charging else ac,
             grid_charge=ac if charging else 0)
-    return dict(rows=rows, anchor=anchor, generated=anchor+290*900,
+    return dict(rows=rows, anchor=anchor, generated=anchor+quarters*900,
                 terms=[{"from":"2026-12-15","until":"2027-01-01","fee":0,"multiplier":1}])
 
 
@@ -38,8 +38,6 @@ class BatteryTests(unittest.TestCase):
         self.assertAlmostEqual(result["eta_out"], .9)
         self.assertAlmostEqual(result["opening_kwh"], 24)
         self.assertEqual(result["quarters"], 2)
-        self.assertEqual(result["simulated"], 0)
-        self.assertFalse(result["uploaded"])
         self.assertAlmostEqual(result["previous"]["result"], 8.64*.2-12*.1)
         self.assertEqual(result, calculate(json.loads(json.dumps(data)), now))
         data["rows"][str(now-900)]["price"][0] = -.1
@@ -94,6 +92,56 @@ class BatteryTests(unittest.TestCase):
         self.assertEqual(r["periods"]["day"]["counts"], {"missing":2})
         self.assertEqual(r["date"], "2026-12-19")
         self.assertTrue(r["complete"])
+
+    def test_measurement_gap_returns_prior_quarters_and_recovers(self):
+        from custom_components.balans_energie.battery import priced_result
+
+        data = feed()
+        now = data["generated"]
+        gap = now - 900
+        original = data["rows"][str(gap)].copy()
+        data["input_entities"] = {"ac": "sensor.inverter_power"}
+        data["rows"][str(gap)].update(covered=667, missing_inputs=["ac"])
+        cache = {}
+        for stamp in data["rows"]:
+            day = datetime.fromtimestamp(int(stamp), NL).date().isoformat()
+            cache.setdefault(day, {"TenneT": {}})["TenneT"][stamp] = [.1, .2]
+        report = priced_result(data, now, cache, {})
+        self.assertEqual(report["stamp"], gap)
+        self.assertEqual(report["quarters"], 1)
+        self.assertEqual(report["measurement_gap"], {
+            "timestamp": gap, "quarter": datetime.fromtimestamp(gap, NL).isoformat(),
+            "meters": ["sensor.inverter_power"],
+        })
+        data["rows"][str(gap)] = original
+        fresh = priced_result(data, now, cache, {})
+        self.assertEqual(fresh["stamp"], now)
+        self.assertNotIn("measurement_gap", fresh)
+
+    def test_resume_after_measurement_and_price_gaps(self):
+        from custom_components.balans_energie.battery import priced_result
+
+        data = feed(310)
+        now = data["generated"]
+        gap = now - 8 * 900
+        unpriced = now - 6 * 900
+        data["rows"][str(gap)]["covered"] = 700
+        cache = {}
+        for stamp in data["rows"]:
+            day = datetime.fromtimestamp(int(stamp), NL).date().isoformat()
+            if int(stamp) != unpriced:
+                cache.setdefault(day, {"TenneT": {}})["TenneT"][stamp] = [.1, .2]
+        archive = {}
+        result = priced_result(data, now, cache, {}, archive)
+        self.assertEqual(result["resumed_at"], datetime.fromtimestamp(unpriced + 1800, NL).isoformat())
+        self.assertEqual(result["stamp"], now)
+        self.assertEqual(result["quarters"], 4)
+        self.assertEqual(result["historical_missing_quarters"], 1)
+        self.assertEqual(result["historical_measurement_gap"]["timestamp"], gap)
+        self.assertEqual(result["missing_quarters"], 0)
+        self.assertNotIn("measurement_gap", result)
+        self.assertFalse(result["complete"])
+        self.assertEqual(len(archive), 3)
 
     def test_market_protection(self):
         from custom_components.balans_energie.direct import choose, weighted

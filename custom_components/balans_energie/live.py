@@ -140,12 +140,11 @@ class DashboardClient:
                 check_status(response)
                 if response.content_type != "application/json":
                     raise PriceError("invalid_prices")
-                body = await response.text()
-                data = json.loads(body, parse_float=Decimal)
+                data = json.loads(await response.text(), parse_float=Decimal)
             if not isinstance(data, dict):
                 raise PriceError("invalid_prices")
             if "quarterUpdates" in data:
-                updates = parse_quarter_updates(body)
+                updates = parse_quarter_updates(data)
                 break
             if "prices" not in data:
                 return {"sync": "unknown"}

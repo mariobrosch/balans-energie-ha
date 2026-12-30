@@ -13,21 +13,24 @@ from .history import NL
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, TextSelectorType
 
-from .epex import TARIFFS
 from .meters import METERS, INVERT
 from homeassistant.helpers.selector import EntitySelector, EntitySelectorConfig
 from .live import DashboardClient
 from .const import DOMAIN
-from .prices import PriceError
+from .prices import TARIFFS, PriceError
+
+
+_INSTALLATION_ID = re.compile(r"[a-zA-Z0-9_-]+")
 
 
 class BalansEnergieConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     VERSION = 1
+    MINOR_VERSION = 2
 
     @staticmethod
     @callback
     def async_get_options_flow(config_entry):
-        return SharingOptions()
+        return BatteryOptions()
 
     async def async_step_user(self, user_input=None):
         return await self._credentials("user", user_input)
@@ -39,7 +42,7 @@ class BalansEnergieConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         errors = {}
         if user_input is not None:
             installation = user_input.get("installation", "").strip()
-            if installation and not re.fullmatch(r"[a-zA-Z0-9_-]+", installation):
+            if installation and not _INSTALLATION_ID.fullmatch(installation):
                 errors["installation"] = "invalid_installation"
             else:
                 data = dict(entry.data)
@@ -89,7 +92,7 @@ class BalansEnergieConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             email = entry.data["email"] if entry else user_input["email"].strip()
             password = user_input["password"]
             installation = user_input.get("installation", "").strip()
-            if installation and not re.fullmatch(r"[a-zA-Z0-9_-]+", installation):
+            if installation and not _INSTALLATION_ID.fullmatch(installation):
                 return self._login_form(step, {"installation": "invalid_installation"})
             if not entry:
                 await self.async_set_unique_id(email.casefold())
@@ -127,58 +130,26 @@ class BalansEnergieConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return self.async_show_form(step_id=step, data_schema=vol.Schema(fields), errors=errors)
 
 
-class SharingOptions(config_entries.OptionsFlowWithReload):
-    """No requests or key validation against an external service during setup."""
+class BatteryOptions(config_entries.OptionsFlowWithReload):
+    """Configure the local battery calculation."""
 
     async def async_step_init(self, user_input=None):
         old = self.config_entry.options
         errors = {}
         if user_input is not None:
             data = dict(user_input)
-            key = data.pop("api_key", "").strip() or old.get("api_key", "")
-            consent = data.pop("confirm", False)
-            if data.pop("remove_key", False):
-                key = ""
-            if key:
-                if not re.fullmatch(r"[!-~]{1,2048}", key):
-                    errors["api_key"] = "key_required"
-                else:
-                    data["api_key"] = key
             if data.get("contract_start"):
                 try:
                     if date.fromisoformat(data["contract_start"]) > dt_util.utcnow().astimezone(NL).date():
                         errors["contract_start"] = "invalid_date"
                 except ValueError:
                     errors["contract_start"] = "invalid_date"
-            if data["mb_mode"] == "sync":
-                if not consent:
-                    errors["confirm"] = "consent"
-                if not re.fullmatch(r"[!-~]{1,2048}", key):
-                    errors["api_key"] = "key_required"
-                if self.hass.config_entries.async_entries("be_mijnbatterij"):
-                    errors["base"] = "other_writer"
-                data["api_key"] = key
-                data["mb_installation"] = self.config_entry.data.get("installation")
-                if not data["mb_installation"]:
-                    errors["base"] = "no_installation"
-                today = dt_util.utcnow().astimezone(NL).date().isoformat()
-                data["mb_since"] = (old.get("mb_since", today) if old.get("api_key") == key
-                                    and old.get("automatic") and old.get("mb_installation") ==
-                                    data["mb_installation"] else today)
             if not errors:
                 return self.async_create_entry(title="", data=data)
         return self.async_show_form(step_id="init", errors=errors,
-            description_placeholders={"key_status": "✓" if old.get("api_key") else "—"},
             data_schema=vol.Schema({
             vol.Optional("contract_start", description={"suggested_value":old["contract_start"]}
                          if old.get("contract_start") else {}): DateSelector(),
-            vol.Optional("remove_key", default=False): bool,
             vol.Required("be_all_in", default=old.get("be_all_in", False)): bool,
             vol.Required("be_net_metering", default=old.get("be_net_metering", True)): bool,
-            vol.Required("mb_mode", default=old.get("mb_mode", "off")):
-                vol.In(["off", "offline", "sync"]),
-            vol.Optional("api_key"): TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD)),
-            vol.Required("automatic", default=old.get("automatic", False)): bool,
-            vol.Required("corrections", default=old.get("corrections", False)): bool,
-            vol.Required("confirm", default=False): bool,
         }))

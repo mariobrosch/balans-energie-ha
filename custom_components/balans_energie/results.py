@@ -1,9 +1,9 @@
 """Read provider results without reconstructing the contract or filling gaps."""
 from datetime import date, datetime
 from decimal import Decimal
-from zoneinfo import ZoneInfo
 
-NL = ZoneInfo("Europe/Amsterdam")
+from .const import NL
+
 RESULT_KEYS = ("provider_day", "provider_month", "provider_year")
 FIELDS = (
     "savings_vs_fixed_eur", "savings_vs_dynamic_eur", "total_buy_eur", "total_sell_eur",

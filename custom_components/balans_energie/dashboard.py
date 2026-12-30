@@ -1,5 +1,4 @@
 """Decode observed dashboard updates without assuming billing units."""
-import json
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -36,25 +35,11 @@ def latest_import(rows, now, previous=None):
     return latest
 
 
-def parse_quarter_updates(body: str) -> tuple[DashboardQuarter, ...]:
-    """Read only price updates, never a full snapshot or removal instructions."""
-    return _parse_rows(json.loads(body, parse_float=Decimal), "quarterUpdates")
-
-
-def apply_dashboard_response(
-    previous: dict[datetime, DashboardQuarter], body: str
-) -> dict[datetime, DashboardQuarter]:
-    """Start a new set from prices or replace individual rows in arrival order."""
-    data = json.loads(body, parse_float=Decimal)
-    if not isinstance(data, dict) or ("prices" in data) == ("quarterUpdates" in data):
-        raise ValueError("Onbekend type dashboardrespons")
-    if data.get("removedQuarters", []) != []:
-        raise ValueError("Onbekend verwijderformaat, haal een nieuwe prijzenlijst op")
-    snapshot = "prices" in data
-    rows = _parse_rows(data, "prices" if snapshot else "quarterUpdates")
-    result = {} if snapshot else previous.copy()
-    result.update((row.start, row) for row in rows)
-    return result
+def parse_quarter_updates(data: dict) -> tuple[DashboardQuarter, ...]:
+    """Read price updates from a diagnostic response."""
+    if "prices" in data or data.get("removedQuarters", []) != []:
+        raise ValueError("Ongeldige dashboardupdate")
+    return _parse_rows(data, "quarterUpdates")
 
 
 def _parse_rows(data: dict, key: str) -> tuple[DashboardQuarter, ...]:

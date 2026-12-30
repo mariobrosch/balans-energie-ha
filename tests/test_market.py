@@ -26,7 +26,7 @@ def sample(active=(), planned=(), fields=None):
 def evaluate(data, now=NOW):
     parse_snapshot(data)
     t = START // 1000 + 180
-    return select(observations(data), now, ({t: 0, t + 120: 15}, {t: -2}), Decimal("0.04"))
+    return select(observations(data), now, ({t: 0, t + 120: 15}, {t: -2}))
 
 
 class MarketTests(unittest.TestCase):
@@ -37,7 +37,7 @@ class MarketTests(unittest.TestCase):
             self.assertEqual(tuple(result["estimates"][d][0] for d in ("import", "export")), expected)
 
     def test_mixed(self):
-        self.assertEqual(evaluate(sample(planned=["import"]))["estimates"]["import"][1], "EPEX")
+        self.assertNotIn("import", evaluate(sample(planned=["import"]))["estimates"])
         for active, planned, fields in [
             (["import"], ["import"], {}), ([], ["import"], {"day_ahead_import": 0}),
             ([], ["export"], {}), (["export"], ["export"], {})]:
@@ -72,7 +72,7 @@ class MarketTests(unittest.TestCase):
         for price in (-15, 0, 15, None, False):
             result = evaluate(sample(fields={"onbalans_export": price}))
             self.assertEqual(result["raw"], {"onbalans_export": price} if type(price) is int else {})
-        self.assertFalse(select((None, {}), NOW, ({}, {}), None)["estimates"])
+        self.assertFalse(select((None, {}), NOW, ({}, {}))["estimates"])
 
     def test_dst(self):
         for month, day, count in [(3, 29, 92), (6, 1, 96), (10, 25, 100)]:

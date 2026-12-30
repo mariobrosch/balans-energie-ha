@@ -110,15 +110,6 @@
       "import_quality": {
         "name": "Kwaliteit afname"
       },
-      "epex_price": {
-        "name": "EPEX marktprijs NL"
-      },
-      "epex_tomorrow": {
-        "name": "EPEX minimum morgen"
-      },
-      "epex_next_24h": {
-        "name": "EPEX minimum komende 24 uur"
-      },
       "effective_import": {
         "name": "Effectieve afnameprijs (indicatief)"
       },
@@ -133,9 +124,6 @@
       },
       "market_export": {
         "name": "Indicatieve marktteruglevering"
-      },
-      "raw_export": {
-        "name": "Ruwe onbalanswaarde teruglevering"
       },
       "provider_day": {
         "name": "Voordeel t.o.v. vast · laatste dag"
@@ -193,50 +181,21 @@
     },
     "preview_history": {
       "name": "Historie lokaal doorrekenen",
-      "description": "Bereken batterijresultaten en simuleer Mijnbatterij met het lokale historische invoerbestand. Er wordt niets verzonden."
-    },
-    "mijnbatterij_day": {
-      "name": "Mijnbatterij-dag controleren of delen",
-      "description": "Bekijk eerst de verschillen. Alleen in sync wordt de dag opgevraagd. Herhaal binnen tien minuten met token en bevestiging voor verzending. Andere schrijvers blijven beschermd.",
-      "fields": {
-        "entry_id": {
-          "name": "Installatie"
-        },
-        "date": {
-          "name": "Datum"
-        },
-        "token": {
-          "name": "Token uit voorvertoning"
-        },
-        "confirm": {
-          "name": "Deze dag verzenden"
-        }
-      }
+      "description": "Bereken batterijresultaten met het lokale historische invoerbestand."
     }
   },
   "options": {
     "step": {
       "init": {
-        "title": "Balans Energie · Mijnbatterij",
-        "description": "API-sleutel opgeslagen: {key_status} (✓ = ja, — = nee). Laat leeg om de sleutel te behouden. Alleen sync deelt gegevens. Stop andere verzenders eerst. Resultaat, besparing, laadstatus en kwartierenergie kunnen openbaar worden. Offline is een lokale proef. Contractstart bepaalt het begin van de rapportage.",
+        "title": "Balans Energie · Batterijberekening",
         "data": {
-          "mb_mode": "Stand",
-          "api_key": "API-sleutel",
           "be_all_in": "Gebruik BE Mijnbatterij all-in (in plaats van handmatige tarieven)",
           "be_net_metering": "BE all-in: salderen tot en met 2026",
-          "automatic": "Live en afgesloten dagen automatisch sturen",
-          "corrections": "Eigen dagresultaten bij betere prijzen corrigeren",
-          "confirm": "Ik geef toestemming om gegevens te delen en heb andere verzenders gestopt",
-          "contract_start": "Contractstart",
-          "remove_key": "Opgeslagen sleutel wissen"
+          "contract_start": "Contractstart"
         }
       }
     },
     "error": {
-      "consent": "Bevestig het delen.",
-      "key_required": "Vul een API-sleutel in.",
-      "other_writer": "Er is al een BE Mijnbatterij-integratie.",
-      "no_installation": "Kies eerst een installatie.",
       "invalid_date": "Kies een datum tot en met vandaag."
     }
   }

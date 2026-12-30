@@ -10,8 +10,8 @@ from .coordinator import BatteryCoordinator, ResultsCoordinator, SummaryCoordina
 from .results import RESULT_KEYS
 from .meters import METERS
 from .measurements import configured
-from .epex import ATTRIBUTION, PRICE_KEYS
 from .entity import BalansEntity
+from .prices import PRICE_KEYS
 from .live import SUMMARY_FIELDS
 
 SENSORS = (
@@ -48,7 +48,7 @@ ENERGY_PRICES = tuple(
 )
 
 
-MARKET_KEYS = ("market_mode", "market_import", "market_export", "raw_export")
+MARKET_KEYS = ("market_mode", "market_import", "market_export")
 MARKET_SENSORS = tuple(
     SensorEntityDescription(
         key=key, translation_key=key,
@@ -110,7 +110,7 @@ class ContractSensor(BalansEntity, SensorEntity):
     @property
     def native_value(self):
         data = self.coordinator.data or {}
-        if data.get("missing_quarters"):
+        if data.get("missing_quarters") or data.get("measurement_gap"):
             return None
         return data.get("contract_totals", {}).get(self.entity_description.key.removeprefix("battery_total_"))
 
@@ -121,13 +121,12 @@ class BatterySensor(BalansEntity, SensorEntity):
     @property
     def native_value(self):
         row = self.coordinator.data or {}
-        return None if row.get("missing_quarters") else row.get("result")
+        return None if row.get("missing_quarters") or row.get("measurement_gap") else row.get("result")
 
     @property
     def extra_state_attributes(self):
         data = self.coordinator.data if self.coordinator.last_update_success else {}
-        return {**(data or {}), "balans_key": "battery_result",
-                "balans_entry": self.coordinator.config_entry.entry_id,
+        return {**(data or {}), **super().extra_state_attributes,
                 "source": "Balans / TenneT / Tenergy"}
 
 
@@ -144,8 +143,7 @@ class ProviderSensor(BalansEntity, SensorEntity):
         key = self.entity_description.key
         row = (self.coordinator.data or {}).get(key, {})
         return {**{k: float(v) if isinstance(v, Decimal) else v for k, v in row.items()},
-                "balans_key": key,
-                "balans_entry": self.coordinator.config_entry.entry_id,
+                **super().extra_state_attributes,
                 "source": "Balans", "comparison": "fixed", "include_vat": True,
                 "include_delivery_cost": True, "quality": "provider_reported"}
 
@@ -159,8 +157,7 @@ class SummarySensor(BalansEntity, SensorEntity):
 
     @property
     def extra_state_attributes(self):
-        return {"balans_entry": self.coordinator.config_entry.entry_id,
-                "balans_key": self.entity_description.key, "window_hours": 24}
+        return {**super().extra_state_attributes, "window_hours": 24}
 
 
 class BalansPriceSensor(BalansEntity, SensorEntity):
@@ -171,7 +168,7 @@ class BalansPriceSensor(BalansEntity, SensorEntity):
             return True
         if key in MARKET_KEYS:
             return super().available
-        if key in ("epex_price", "epex_tomorrow", "epex_next_24h", "indicative_export"):
+        if key == "indicative_export":
             return self.native_value is not None
         return (self.entity_description.key in ("last_update", "last_import", "price_age") or super().available) and (
             self.native_value is not None
@@ -184,8 +181,6 @@ class BalansPriceSensor(BalansEntity, SensorEntity):
         if key == "meter_coverage":
             count = sum(bool(self.coordinator.config_entry.data.get(k)) for k in METERS)
             return round(len(values.get("meters", {})) * 100 / count) if count else None
-        if key == "raw_export":
-            return values.get("raw", {}).get("onbalans_export")
         if key in ("market_import", "market_export"):
             estimate = values.get("estimates", {}).get(key[7:])
             return estimate[0] if estimate else None
@@ -201,8 +196,7 @@ class BalansPriceSensor(BalansEntity, SensorEntity):
     def extra_state_attributes(self):
         key = self.entity_description.key
         values = self.coordinator.values
-        attrs = {"source": "dashboard", "balans_key": key,
-                 "balans_entry": self.coordinator.config_entry.entry_id}
+        attrs = {**super().extra_state_attributes, "source": "dashboard"}
         if key == "meter_coverage":
             attrs.update(source="HA", **{k + "_" + METERS[k]: v
                                          for k, v in values.get("meters", {}).items()})
@@ -211,7 +205,7 @@ class BalansPriceSensor(BalansEntity, SensorEntity):
             attrs.update(period_start=values.get("selected_start"), settlement=False)
             if not self.coordinator.last_update_success:
                 return attrs
-            if key in ("market_mode", "raw_export"):
+            if key == "market_mode":
                 attrs.update(values.get("signals", {}))
                 attrs.update({k: values.get(k) for k in
                               ("covered_quarters", "afrr_quarters", "latest_afrr_ms")})
@@ -223,21 +217,10 @@ class BalansPriceSensor(BalansEntity, SensorEntity):
                 attrs.update(source="none", quality="unknown")
                 if estimate:
                     attrs.update(source=estimate[1], quality="indicative", observed_ms=estimate[2])
-                    if estimate[1] == "EPEX":
-                        attrs["attribution"] = ATTRIBUTION
             return attrs
         if key in PRICE_KEYS:
-            attrs.update(source="EPEX", attribution=ATTRIBUTION, period_start=values["selected_start"])
-            if key == "epex_price":
-                attrs["history"] = values["epex_history"]
-            elif key == "epex_tomorrow":
-                attrs.pop("period_start")
-                attrs["prices"] = values["epex_forecast"]
-            elif key == "epex_next_24h":
-                attrs.pop("period_start")
-                attrs["prices"] = values["epex_next_24h_prices"]
-            else:
-                attrs.update(source=values[key + "_source"], quality="indicative")
+            attrs.update(source=values[key + "_source"], quality="indicative",
+                         period_start=values["selected_start"])
             return attrs
         if key in ("selected_import", "import_source", "import_quality", "indicative_export"):
             export = key == "indicative_export"

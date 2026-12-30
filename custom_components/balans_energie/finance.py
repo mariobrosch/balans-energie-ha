@@ -3,6 +3,8 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
+from .const import NL
+
 ZERO = Decimal(0)
 ONE = Decimal(1)
 
@@ -96,7 +98,6 @@ def account(stock, flow, buy, sell, eta_in, eta_out):
 def preview(data):
     """Replay consecutive UTC quarters locally. No credentials, storage or network."""
     from datetime import datetime, timedelta, timezone
-    from zoneinfo import ZoneInfo
 
     def number(value):
         if type(value) not in (int, float, str) or len(str(value)) > 32:
@@ -106,9 +107,8 @@ def preview(data):
             raise ValueError("Invalid number")
         return n
 
-    zone = ZoneInfo("Europe/Amsterdam")
     day = date.fromisoformat(data["date"])
-    midnight = datetime.combine(day, datetime.min.time(), zone)
+    midnight = datetime.combine(day, datetime.min.time(), NL)
     start = midnight.astimezone(timezone.utc)
     end = (midnight + timedelta(days=1)).astimezone(timezone.utc)
     expected = int((end-start).total_seconds() // 900)

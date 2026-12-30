@@ -18,7 +18,6 @@ sys.addaudithook(block_network)
 from homeassistant.core import HomeAssistant
 from custom_components.balans_energie.offline import FILE, register_replay
 from custom_components.balans_energie.history import day_bounds, integrate, reading, replay
-from custom_components.balans_energie.mijnbatterij import drafts, simulate
 
 
 async def main():
@@ -51,10 +50,6 @@ for label, day in report["days"].items():
     assert abs(day["result"]-day["savings"]-day["trading"]) < 1e-8
     assert abs(day["opening_cost"]+day["charge_expense"]+day["foregone_export"]
                -day["released_cost"]-day["stock_cost"]) < 1e-8
-    ledger = {}
-    for path, body in drafts(label, alt).items():
-        assert simulate(ledger, path, body, alt["coverage"]) == "new_preview"
-        assert simulate(json.loads(json.dumps(ledger)), path, body, alt["coverage"]) == "duplicate"
 assert not attempts
 report["network_attempts"] = len(attempts)
 print(json.dumps(report, indent=2, allow_nan=False))

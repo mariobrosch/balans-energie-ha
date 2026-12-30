@@ -1,7 +1,7 @@
 """Build battery quarters from Home Assistant's Recorder."""
 from datetime import datetime, timedelta, timezone
 
-from .history import NL, day_bounds, integrate, reading
+from .history import MIN_QUARTER_COVERAGE, NL, day_bounds, integrate, reading
 from .meters import normalize
 
 INPUTS = {
@@ -31,13 +31,16 @@ def recorder_series(hass, config, start, end):
 def build_rows(series, start, end):
     rows = {}
     for stamp in range(start, end, 900):
-        totals, runs = integrate(series, stamp, stamp+900)
+        missing = set()
+        totals, runs = integrate(series, stamp, stamp+900, missing=missing)
         if not totals["covered"] and not rows:
             continue
         rows[stamp] = dict(totals, runs=runs, **{
             key: reading(series[key], stamp+900, age)
             for key, age in (("soc", 3600), ("charged", 86400), ("discharged", 86400))
         })
+        if totals["covered"] < MIN_QUARTER_COVERAGE:
+            rows[stamp]["missing_inputs"] = sorted(missing)
     return rows
 
 
@@ -69,7 +72,7 @@ class RecorderMeasurements:
             self.rows = {k:v for k,v in self.rows.items() if first <= k < end}
             self.rows.update(rows)
             self.store.async_delay_save(lambda: {"sensors":signature, "rows":self.rows}, 5)
-        if not self.rows or not self.rows.get(end-900, {}).get("covered"):
+        if not self.rows:
             raise ValueError("Selected sensors have no recent Recorder data")
         earliest = datetime.fromtimestamp(min(self.rows), NL).date()+timedelta(days=2)
         contract = self.entry.options.get("contract_start")
@@ -82,5 +85,21 @@ class RecorderMeasurements:
         terms["be_all_in"] = self.entry.options.get("be_all_in", False)
         terms["be_net_metering"] = self.entry.options.get("be_net_metering", True)
         terms["reference"] = not terms["be_all_in"] and not any(terms["import"]+terms["export"])
+        # Older cache entries carry only joint coverage, so inspect the first
+        # affected quarter in Recorder once to find its contributing sensors.
+        gap = next((stamp for stamp in range(anchor, end, 900)
+                    if self.rows.get(stamp, {}).get("covered", 0) < MIN_QUARTER_COVERAGE), None)
+        gap_inputs = {}
+        if gap is not None and "missing_inputs" not in self.rows.get(gap, {}):
+            recorder = get_instance(self.hass)
+            series = await recorder.async_add_executor_job(
+                recorder_series, self.hass, config, gap-90, gap+900)
+            missing = set()
+            integrate(series, gap, gap+900, missing=missing)
+            gap_inputs[gap] = sorted(missing)
+            if gap in self.rows:
+                self.rows[gap]["missing_inputs"] = gap_inputs[gap]
+                self.store.async_delay_save(lambda: {"sensors":signature, "rows":self.rows}, 5)
         return dict(generated=now, rows={str(k):v.copy() for k,v in self.rows.items()},
-                    terms=[terms], anchor=anchor)
+                    terms=[terms], anchor=anchor, expected_end=end, gap_inputs=gap_inputs,
+                    input_entities={role:config[key] for role,key in INPUTS.items()})

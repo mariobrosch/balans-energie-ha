@@ -4,8 +4,7 @@ from decimal import Decimal
 from statistics import median
 
 from .finance import Flow, Stock, account
-from .history import NL, ZERO, _amount, capacity, day_bounds
-from .mijnbatterij import drafts
+from .history import MIN_QUARTER_COVERAGE, NL, ZERO, _amount, capacity, day_bounds
 
 
 def fit(rows, start, end):
@@ -92,23 +91,35 @@ def opening(rows, anchor, terms, eta, full):
     return Stock(energy_at_start, energy_at_start*expense/energy/eta)
 
 
-def calculate(data, now, status=None, outbox=None, days=None):
-    rows = {int(k):v for k,v in data["rows"].items()}
-    anchor = max(data["anchor"], day_bounds(
+def replay_anchor(rows, start):
+    anchor = max(start, day_bounds(
         (datetime.fromtimestamp(min(rows), NL).date()+timedelta(days=2)).isoformat())[0])
-    if data["anchor"]-min(rows) >= 86400:
-        anchor = data["anchor"]
+    if start-min(rows) >= 86400:
+        anchor = start
+    return anchor
+
+
+def calculate(data, now, status=None, days=None, *, resume=None, fit_end=None):
+    rows = {int(k):v for k,v in data["rows"].items()}
+    anchor = replay_anchor(rows, data["anchor"])
     end = max(rows)+900
-    if end > now or now-end > 2100 or not 0 <= now-data["generated"] <= 1800:
+    freshness = data.get("expected_end", end) if (status or {}).get("measurement_gap") else end
+    if not 0 <= now-freshness <= 2100 or not 0 <= now-data["generated"] <= 1800:
         raise ValueError("Stale measurements")
-    last_closed = day_bounds(datetime.fromtimestamp(end, NL).date().isoformat())[0]
-    full_in, full_out, eta_in, eta_out = fit(rows, anchor, last_closed)
-    if status and status["missing_quarters"]:
+    measurement_end = end
+    if status and status.get("measurement_gap"):
+        measurement_end = min(measurement_end, status["measurement_gap"]["timestamp"])
+    last_closed = day_bounds(datetime.fromtimestamp(measurement_end, NL).date().isoformat())[0]
+    full_in, full_out, eta_in, eta_out = fit(rows, anchor, fit_end or last_closed)
+    if resume is not None:
+        anchor = resume
+    end = measurement_end
+    if status and status["missing_quarters"] and status["priced_until"] < end:
         # Never roll stock across an unpriced flow or present an incomplete daily profit.
         gap = datetime.fromtimestamp(status["priced_until"], NL)
-        end = day_bounds(gap.date().isoformat())[0]
-        if end <= anchor:
-            raise ValueError("No complete priced day")
+        end = min(end, day_bounds(gap.date().isoformat())[0])
+    if end <= anchor:
+        raise ValueError("No complete priced interval")
     ratio = _amount(full_out)/_amount(full_in)
     initial = opening(rows, anchor, data["terms"], _amount(eta_in)*ratio, full_out)
     stock = initial
@@ -133,9 +144,8 @@ def calculate(data, now, status=None, outbox=None, days=None):
         grid_cost = ZERO
         grid_known = True
         opening_cost = stock.cost
-        intervals = []
         for stamp,q in zip(range(t,stop,900),block,strict=True):
-            if q["covered"] < 810 or not q.get("price"):
+            if q["covered"] < MIN_QUARTER_COVERAGE or not q.get("price"):
                 raise ValueError("Missing interval")
             buy, sell, source = tariffs(data["terms"], stamp, q["price"])
             if (q["grid_in"] and buy is None) or (q["grid_out"] and sell is None):
@@ -162,9 +172,6 @@ def calculate(data, now, status=None, outbox=None, days=None):
                 trading += result["trading"]
                 spent += result["charge_expense"] + result["foregone_export"]
                 released += result["released_cost"]
-            intervals.append(dict(start=datetime.fromtimestamp(stamp,NL).isoformat(),
-                                  charged=q["dc_in"], discharged=q["dc_out"],
-                                  **{"import": q["grid_in"], "export": q["grid_out"]}))
         soc = block[-1]["soc"]
         if soc is None or not 0 <= soc <= 100:
             raise ValueError("Missing SOC")
@@ -177,17 +184,13 @@ def calculate(data, now, status=None, outbox=None, days=None):
                    trading=float(trading), spent=float(spent), released=float(released),
                    estimated=estimated, reference=reference, quarters=len(block), coverage=sums["covered"]/(stop-t),
                    observed_soc=soc, correction=float(delta), cost=float(stock.cost),
-                   stock=float(stock.energy), complete=stop==midnight)
+                   stock=float(stock.energy), complete=t==day_bounds(label)[0] and stop==midnight)
         daily.append(day)
         if days is not None:
             days[label] = {k:day[k] for k in ("result","trading","savings","reference","complete","spent","released")}
             days[label].update(grid_cost=float(grid_cost) if grid_known else None,
                                stock_change=float(stock.cost-opening_cost),
                                charged=sums["dc_in"], discharged=sums["dc_out"])
-        if outbox is not None:
-            messages = drafts(label, dict(day, intervals=intervals), partial=stop != midnight)
-            path = "/api/live" if stop != midnight else "/api/results/daily"
-            outbox[label] = (path, messages[path], day["coverage"], estimated, reference)
         t = stop
     day = daily[-1]
     return {**day, **(status or {}), "stamp":end, "through":datetime.fromtimestamp(end, NL).isoformat(),
@@ -197,14 +200,63 @@ def calculate(data, now, status=None, outbox=None, days=None):
             "eta_in":eta_in, "eta_out":eta_out, "cycle":eta_in*eta_out*float(ratio),
             "capacity":full_out, "opening_kwh":float(initial.energy),
             "opening_cost":float(initial.cost), "opening_share":float(remaining),
-            "simulated":0, "uploaded":False, "quality":"indicative"}
+            "quality":"indicative"}
 
 
-def priced_result(data, now, cache, history, outbox=None, archive=None, contract=None, provider=None):
+def priced_result(data, now, cache, history, archive=None, contract=None, provider=None):
     from .direct import attach_prices
     status = attach_prices(data, cache, history)
+    rows = {int(key): row for key, row in data["rows"].items()}
+    end = data.get("expected_end", status["meter_end"])
+    anchor = replay_anchor(rows, data["anchor"])
+    gaps = [timestamp for timestamp in range(anchor, end, 900)
+            if rows.get(timestamp, {}).get("covered", 0) < MIN_QUARTER_COVERAGE
+            or rows[timestamp].get("soc") is None]
+    if gaps:
+        timestamp = gaps[0]
+        row = rows.get(timestamp, {})
+        inputs = set(row.get("missing_inputs", data.get("gap_inputs", {}).get(timestamp, ())))
+        if row and row.get("soc") is None:
+            inputs.add("soc")
+        status["measurement_gap"] = {
+            "timestamp": timestamp,
+            "quarter": datetime.fromtimestamp(timestamp, NL).isoformat(),
+            "meters": [entity for role, entity in data.get("input_entities", {}).items()
+                       if role in inputs],
+        }
+    unpriced = [t for t, row in rows.items() if anchor <= t < end and row["quality"] == "missing"]
     days = {}
-    result = calculate(data, now, status, outbox, days)
+    try:
+        result = calculate(data, now, status, days)
+    except ValueError:
+        if not gaps and not unpriced:
+            raise
+        days.clear()
+        result = status
+    interruptions = gaps + unpriced
+    if interruptions:
+        # Keep the verified prefix and begin a separate estimate after the interruption.
+        resume = max(interruptions) + 1800
+        if resume < end:
+            fit_end = day_bounds(datetime.fromtimestamp(min(interruptions), NL).date().isoformat())[0]
+            resumed_days = {}
+            recovered = {
+                "missing_quarters": 0, "priced_until": end, "meter_end": end,
+                "price_sources": status["price_sources"],
+                "historical_missing_quarters": status["missing_quarters"],
+                "resumed_at": datetime.fromtimestamp(resume, NL).isoformat(),
+            }
+            if gaps:
+                recovered["historical_measurement_gap"] = status["measurement_gap"]
+            try:
+                resumed = calculate(data, now, recovered, resumed_days, resume=resume, fit_end=fit_end)
+            except (ValueError, KeyError, TypeError, ArithmeticError):
+                pass
+            else:
+                days.update(resumed_days)
+                result = resumed
+    if not days:
+        return result
     start = contract or datetime.fromtimestamp(data["anchor"], NL).date().isoformat()
     result["contract_start"] = start
     result["periods"] = periods(days, data["rows"], status["meter_end"], archive, start, result, provider)
@@ -220,10 +272,13 @@ def periods(days, rows, end, archive=None, contract=None, report=None, provider=
     year = today.isoformat()[:4]
     first = min(days)
     # Rebuild the entire mutable window including any newly unpriced days.
-    retained = {k:v for k,v in (archive or {}).items() if k < first and (contract or k.startswith(year))}
+    resumed_date = (report or {}).get("resumed_at", "")[:10]
+    retained = {k:v for k,v in (archive or {}).items()
+                if (k < first or (k < resumed_date and k not in days))
+                and (contract or k.startswith(year))}
     for key, row in rows.items():
         label = datetime.fromtimestamp(int(key), NL).date().isoformat()
-        if label < first or (not contract and not label.startswith(year)):
+        if label < first or label in retained or (not contract and not label.startswith(year)):
             continue
         record = days.setdefault(label, {})
         record.setdefault("counts", Counter())[row["quality"]] += 1

@@ -36,8 +36,7 @@ async def test(root):
         with patch.object(DashboardClient,"async_get_prices",AsyncMock(return_value=(quote,))), \
              patch.object(DashboardClient,"async_get_summary",AsyncMock(return_value={})), \
              patch.object(DashboardClient,"async_results",AsyncMock(return_value=None)), \
-             patch.object(BalansEnergieCoordinator,"_refresh_market",AsyncMock()), \
-             patch.object(BalansEnergieCoordinator,"_refresh_spot",AsyncMock()):
+             patch.object(BalansEnergieCoordinator,"_refresh_market",AsyncMock()):
             form = await entries.flow.async_init(domain,context={"source":"user"})
             assert form["step_id"]=="user"
             result = await entries.flow.async_configure(form["flow_id"],{
@@ -45,16 +44,16 @@ async def test(root):
             await hass.async_block_till_done()
             entry = result["result"]
             assert entry.state == config_entries.ConfigEntryState.LOADED, entry.state
-            assert entry.options.get("mb_mode","off") == "off"
             registry = er.async_get(hass)
             ids = {e.entity_id for e in er.async_entries_for_config_entry(registry,entry.entry_id)}
-            assert len(ids)==29, len(ids)
-            assert hass.services.has_service(domain,"mijnbatterij_day")
+            assert len(ids)==26, len(ids)
+            assert not hass.services.has_service(domain,"mijnbatterij_day")
+            assert hass.services.has_service(domain,"preview_history")
             assert await entries.async_reload(entry.entry_id)
             await hass.async_block_till_done()
             assert ids == {e.entity_id for e in er.async_entries_for_config_entry(registry,entry.entry_id)}
             assert await entries.async_unload(entry.entry_id)
-            print("PASS clean install, UI setup, 29 entities, sharing off, reload and unload")
+            print("PASS clean install, UI setup, 26 entities, reload and unload")
     finally:
         await hass.async_stop(force=True)
 

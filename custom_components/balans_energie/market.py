@@ -50,7 +50,7 @@ def observations(payload):
     return (generated if type(generated) is int else None, result)
 
 
-def select(snapshot, now, minutes, spot):
+def select(snapshot, now, minutes):
     """Return evidence up to the observation time, never settlement prices."""
     ms = int(now.timestamp() * 1000)
     start = ms // QUARTER * QUARTER
@@ -67,11 +67,7 @@ def select(snapshot, now, minutes, spot):
         planned = direction in plans if plans is not None else None
         flags["afrr_" + direction] = active
         flags["dynamic_" + direction] = planned
-        if active is None or planned is None or (active and planned):
-            continue
-        if planned:
-            if direction == "import" and "day_ahead_import" not in row and spot is not None:
-                estimates[direction] = (spot, "EPEX", start)
+        if active is None or planned is not False:
             continue
         side = "take" if (direction == "import") != active else "feed"
         points = minutes[0 if side == "take" else 1]
