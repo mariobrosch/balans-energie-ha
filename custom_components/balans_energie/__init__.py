@@ -2,6 +2,8 @@
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from .const import DOMAIN
+
 # The standalone meter collector also imports this package without HA installed.
 try:
     from homeassistant.helpers import config_validation as cv
@@ -10,7 +12,7 @@ except ModuleNotFoundError as exc:
         raise
     cv = None
 
-CONFIG_SCHEMA = cv.config_entry_only_config_schema("balans_energie") if cv else None
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN) if cv else None
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
@@ -22,7 +24,6 @@ async def async_setup(hass: "HomeAssistant", config: dict) -> bool:
     from homeassistant.components.frontend import add_extra_js_url
     from homeassistant.components.http import StaticPathConfig
     from homeassistant.loader import async_get_integration
-    from .const import DOMAIN
 
     version = (await async_get_integration(hass, DOMAIN)).version
     url = "/balans_energie/balans-energie-card.js"
@@ -42,7 +43,7 @@ async def async_setup(hass: "HomeAssistant", config: dict) -> bool:
 
     async def preview_day(call):
         try:
-            return preview(call.data["scenario"])
+            return await hass.async_add_executor_job(preview, call.data["scenario"])
         except (ValueError, KeyError, TypeError, ArithmeticError, OverflowError):
             raise HomeAssistantError("Invalid local scenario") from None
 
@@ -103,7 +104,6 @@ async def async_setup_entry(hass: "HomeAssistant", entry: "ConfigEntry") -> bool
 def _remove_retired_entities(hass, entry):
     """Remove retired dashboard entities."""
     from homeassistant.helpers import entity_registry as er
-    from .const import DOMAIN
 
     registry = er.async_get(hass)
     retired = {

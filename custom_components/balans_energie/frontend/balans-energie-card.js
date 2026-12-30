@@ -2,10 +2,22 @@
 const tag = "balans-energie-card";
 const defaults = { mode: "standard", show_summary: true, show_market: true, show_results: true, show_battery: true, show_periods: true, show_quality: true, show_earnings: true, show_audit: true };
 const quarter = 900000;
-const clock = new Intl.DateTimeFormat("nl-NL", {
-  timeZone: "Europe/Amsterdam", hour: "2-digit", minute: "2-digit",
+function language(hass) {
+  const preferred = hass?.locale?.language ?? hass?.language;
+  return preferred?.toLowerCase().split(/[-_]/)[0] === "nl" ? "nl" : "en";
+}
+const locale = lang => lang === "nl" ? "nl-NL" : "en-GB";
+const translate = lang => (nl, en) => lang === "nl" ? nl : en;
+const formatDate = (lang, options) => new Intl.DateTimeFormat(locale(lang), {
+  timeZone: "Europe/Amsterdam", ...options,
 });
-const period = t => clock.format(t) + " – " + clock.format(t + quarter);
+const clock = lang => formatDate(lang, {hour: "2-digit", minute: "2-digit", hourCycle: "h23"});
+const decimal = (value, places, lang) => new Intl.NumberFormat(locale(lang), {
+  minimumFractionDigits: places, maximumFractionDigits: places, useGrouping: false,
+}).format(value);
+const euro = (lang, options = {}) => new Intl.NumberFormat(locale(lang), {
+  style: "currency", currency: "EUR", ...options,
+});
 const numeric = value => value != null && value !== "" && Number.isFinite(+value) ? +value : null;
 
 function sources(hass) {
@@ -19,11 +31,15 @@ function sources(hass) {
   return groups;
 }
 
-function sourceName(id, groups) {
-  return groups.size > 1 ? "Dashboard " + ([...groups.keys()].indexOf(id) + 1) : "Live · onbalans";
+function sourceName(id, groups, lang) {
+  const t = translate(lang);
+  return groups.size > 1 ? "Dashboard " + ([...groups.keys()].indexOf(id) + 1) : t("Live · onbalans", "Live · imbalance");
 }
 
-function imbalanceView(data, chart, label, now) {
+function imbalanceView(data, chart, label, now, lang) {
+  const t = translate(lang);
+  const time = clock(lang);
+  const period = start => time.format(start) + " – " + time.format(start + quarter);
   const selected = data.get("selected_import");
   const estimate = selected?.attributes.source === "Tenergy";
   const current = estimate ? selected : data.get("onbalans_import"), last = data.get("last_import");
@@ -31,15 +47,15 @@ function imbalanceView(data, chart, label, now) {
   const recent = Date.parse(last?.attributes.period_start);
   const value = start <= now && now < start + quarter ? numeric(current.state) : null;
   const previous = numeric(last?.state), age = numeric(data.get("price_age")?.state);
-  const raw = v => v === null ? "—" : v.toFixed(5).replace(".",",");
+  const raw = v => v === null ? "—" : decimal(v, 5, lang);
   const status = [];
-  if (data.get("connection")?.state === "off") status.push("Verbinding verbroken");
-  else if (value === null) status.push("Geen waarde voor dit kwartier");
-  else if (estimate) status.push("Tenergy · indicatief");
+  if (data.get("connection")?.state === "off") status.push(t("Verbinding verbroken","Disconnected"));
+  else if (value === null) status.push(t("Geen waarde voor dit kwartier","No value for this quarter"));
+  else if (estimate) status.push(t("Tenergy · indicatief","Tenergy · indicative"));
   else {
     status.push("Balans");
-    if (current.attributes.provisional === true) status.push("Voorlopig");
-    if (current.attributes.fresh === false) status.push("Niet recent");
+    if (current.attributes.provisional === true) status.push(t("Voorlopig","Provisional"));
+    if (current.attributes.fresh === false) status.push(t("Niet recent","Stale"));
   }
   const end = Math.floor(now/quarter)*quarter + quarter;
   const from = end - 96*quarter;
@@ -51,56 +67,56 @@ function imbalanceView(data, chart, label, now) {
   const scale = rows.map(p=>p.v);
   const max = Math.max(0,...scale), min = Math.min(0,...scale);
   const y = v => 124-112*(v-min)/(max-min||1);
-  const bars = rows.map(({t,v,market})=>
-    `<rect x="${(t-from)/quarter*10+1}" width="8" y="${Math.min(y(v),y(0))}"
+  const bars = rows.map(({t: stamp,v,market})=>
+    `<rect x="${(stamp-from)/quarter*10+1}" width="8" y="${Math.min(y(v),y(0))}"
       height="${Math.max(1,Math.abs(y(v)-y(0)))}" fill="var(--${market?"market":"accent"})">
-      <title>${period(t)} · ${market?"Tenergy (indicatief)":"Balans"} · ${raw(v)}</title></rect>`).join("");
-  const plot = !chart ? "" : `<div class="detail">Afgelopen 24 uur · ${rows.length} van 96 kwartieren</div>
+      <title>${period(stamp)} · ${market?t("Tenergy (indicatief)","Tenergy (indicative)"):"Balans"} · ${raw(v)}</title></rect>`).join("");
+  const plot = !chart ? "" : `<div class="detail">${t("Afgelopen 24 uur","Last 24 hours")} · ${t(`${rows.length} van 96 kwartieren`,`${rows.length} of 96 quarters`)}</div>
     <small class="legend">Balans</small>
-    ${rows.some(p=>p.market)?'<small class="legend market">Tenergy · indicatief</small>':""}
-    <svg viewBox="0 0 960 136" preserveAspectRatio="none" role="img" aria-label="Onbalans van de afgelopen 24 uur">
+    ${rows.some(p=>p.market)?`<small class="legend market">${t("Tenergy · indicatief","Tenergy · indicative")}</small>`:""}
+    <svg viewBox="0 0 960 136" preserveAspectRatio="none" role="img" aria-label="${t("Onbalans van de afgelopen 24 uur","Imbalance over the last 24 hours")}">
     <path d="M0 ${y(0)}H960" stroke="currentColor" opacity=".4"/>${bars}</svg>
-    <div class="axis">${[0,6,12,18,24].map(h=>`<span>${clock.format(from+h*3600000)}</span>`).join("")}</div>`;
+    <div class="axis">${[0,6,12,18,24].map(h=>`<span>${time.format(from+h*3600000)}</span>`).join("")}</div>`;
   return `<header><span class="title">Balans Energie</span><small class="badge">${label}</small></header>
-    <div class="prices"><div><small>Afname nu · ${period(end-quarter)}</small><strong>${raw(value)}</strong>
+    <div class="prices"><div><small>${t("Afname nu","Import now")} · ${period(end-quarter)}</small><strong>${raw(value)}</strong>
     <small>${status.join(" · ")}</small></div>
-    <div><small>Laatste Balans-waarde</small><strong>${raw(previous)}</strong>
-    <small>${Number.isFinite(recent)?period(recent):""}${age===null?"":" · "+age+" min oud"}</small></div></div>
-    ${feed ? `<div class="detail">Teruglevering nu <b>${exportValue===null?"—":raw(exportValue)+" €/kWh"}</b></div>
-    <small>Tenergy · indicatief</small>` : ""}
-    ${plot}<p><small>Afname · ruwe Balans-waarde of Tenergy-indicatie · Geen contracttarief</small></p>`;
+    <div><small>${t("Laatste Balans-waarde","Latest Balans value")}</small><strong>${raw(previous)}</strong>
+    <small>${Number.isFinite(recent)?period(recent):""}${age===null?"":` · ${age} ${t("min oud","min ago")}`}</small></div></div>
+    ${feed ? `<div class="detail">${t("Teruglevering nu","Export now")} <b>${exportValue===null?"—":raw(exportValue)+" €/kWh"}</b></div>
+    <small>${t("Tenergy · indicatief","Tenergy · indicative")}</small>` : ""}
+    ${plot}<p><small>${t("Afname · ruwe Balans-waarde of Tenergy-indicatie · Geen contracttarief","Import · raw Balans value or Tenergy estimate · No contract rate")}</small></p>`;
 }
 
-function marketView(data) {
+function marketView(data, lang) {
+  const t = translate(lang);
   const signal = data.get("market_mode");
   if (!signal) return "";
   const attrs = signal.attributes;
   const start = Date.parse(attrs.period_start);
   const now = Date.now();
   const live = start <= now && now < start + quarter && signal.state !== "unavailable";
-  const flag = key => live && attrs[key] === true ? "ja" : live && attrs[key] === false ? "nee" : "—";
+  const flag = key => live && attrs[key] === true ? t("ja","yes") : live && attrs[key] === false ? t("nee","no") : "—";
   const price = key => {
     const row = data.get(key);
     const value = numeric(row?.state);
     if (!live || value === null || row.attributes.period_start !== attrs.period_start) return "—";
-    return value.toFixed(5).replace(".", ",") + " · Tenergy";
+    return decimal(value, 5, lang) + " · Tenergy";
   };
-  return `<section class="summary signals"><h3>Markt · indicatief in €/kWh</h3>
+  return `<section class="summary signals"><h3>${t("Markt · indicatief in €/kWh","Market · indicative in €/kWh")}</h3>
     <div class="summary-grid">${["import","export"].map(d =>
-      `<div>${d === "import" ? "Afname" : "Teruglevering"}<b>${price("market_"+d)}</b>
+      `<div>${d === "import" ? t("Afname","Import") : t("Teruglevering","Export")}<b>${price("market_"+d)}</b>
        aFRR ${flag("afrr_"+d)} · plan ${flag("dynamic_"+d)}</div>`).join("")}
-       <div>— = onbekend · geen afrekening</div></div></section>`;
+       <div>${t("— = onbekend · geen afrekening","— = unknown · no settlement")}</div></div></section>`;
 }
 
-function periodView(periods, key, config, money, en) {
+function periodView(periods, key, config, money, lang) {
   if (!periods?.[key] || !(config.show_periods || config.show_quality)) return "";
-  const t = (nl,english) => en ? english : nl;
+  const t = translate(lang);
   const item = periods[key];
   const options = [["day",t("Dag","Day")],["month",t("Maand","Month")],["year",t("Jaar","Year")]];
   const title = t("Batterijwinst","Battery earnings");
   const format = s => /^\d{4}-\d{2}-\d{2}$/.test(s) ?
-    new Intl.DateTimeFormat(en?"en-GB":"nl-NL",{day:"numeric",month:"short",year:"numeric",
-      timeZone:"Europe/Amsterdam"}).format(new Date(s+"T12:00Z")) : "—";
+    formatDate(lang,{day:"numeric",month:"short",year:"numeric"}).format(new Date(s+"T12:00Z")) : "—";
   const n = v => Number.isSafeInteger(v) && v>=0 ? v : 0;
   const partial = n(item.days) < n(item.expected);
   const c = item.counts || {};
@@ -130,11 +146,11 @@ function periodView(periods, key, config, money, en) {
   </div>`;
 }
 
-function earningsView(a, money, label, en) {
+function earningsView(a, money, label, lang) {
   const rows = Array.isArray(a.trend) ? a.trend.slice(-31).filter(r=>Array.isArray(r) &&
     /^\d{4}-\d{2}-\d{2}$/.test(r[0]) && numeric(r[1])!==null && numeric(r[2])!==null) : [];
   if (!rows.length) return "";
-  const t = (nl,english)=>en?english:nl;
+  const t = translate(lang);
   const graph = (field,name) => {
     const values = rows.map(r=>+r[field]);
     const lo = Math.min(0,...values), hi = Math.max(0,...values);
@@ -160,19 +176,22 @@ function earningsView(a, money, label, en) {
     <small><i></i>${t("Vastgestelde prijzen","Settled prices")} · <i></i>${t("Voorlopige prijzen","Provisional prices")}</small></div>`;
 }
 
-function auditView(a,money,label) {
+function auditView(a,money,label,lang) {
+  const t = translate(lang);
   if (!Array.isArray(a.checks) || !a.checks.length) return "";
-  return `<details class="audit"><summary>Controle met Balans · ${a.checks.length} dagen</summary>
-    <small>Netkosten = afname min teruglevering. Balans vergelijkt het hele contract met vast. De lokale winst betreft alleen de batterij.</small>
+  return `<details class="audit"><summary>${t("Controle met Balans","Balans comparison")} · ${a.checks.length} ${t("dagen","days")}</summary>
+    <small>${t("Netkosten = afname min teruglevering. Balans vergelijkt het hele contract met vast. De lokale winst betreft alleen de batterij.","Grid cost is import minus export. Balans compares the entire contract with a fixed rate. Local earnings cover the battery only.")}</small>
     ${a.checks.slice(-7).reverse().map(v=>`<div class="auditday"><b>${label(v.date)}</b>
-    <div>Netkosten lokaal / Balans <b>${money(v.grid_cost)} / ${money(v.provider_net)}</b></div>
-    <div>Laadkosten / vrijgevallen kosten <b>${money(v.spent)} / ${money(v.released)}</b></div>
-    <div>Handel / besparing <b>${money(v.trading)} / ${money(v.savings)}</b></div>
-    <div>Batterijresultaat <b>${money(v.result)}</b></div>
-    <div>Balans t.o.v. vast <b>${money(v.provider_fixed)}</b></div></div>`).join("")}</details>`;
+    <div>${t("Netkosten lokaal / Balans","Grid cost local / Balans")} <b>${money(v.grid_cost)} / ${money(v.provider_net)}</b></div>
+    <div>${t("Laadkosten / vrijgevallen kosten","Charging costs / released costs")} <b>${money(v.spent)} / ${money(v.released)}</b></div>
+    <div>${t("Handel / besparing","Trading / savings")} <b>${money(v.trading)} / ${money(v.savings)}</b></div>
+    <div>${t("Batterijresultaat","Battery result")} <b>${money(v.result)}</b></div>
+    <div>${t("Balans t.o.v. vast","Balans versus fixed rate")} <b>${money(v.provider_fixed)}</b></div></div>`).join("")}</details>`;
 }
 
-function batteryView(data, config, range, en) {
+function batteryView(data, config, range, lang) {
+  const t = translate(lang);
+  const time = clock(lang);
   const item = data.get("battery_result");
   if (!item) return "";
   const a = item.attributes;
@@ -185,62 +204,59 @@ function batteryView(data, config, range, en) {
   let gapNote = "";
   if (meterGap) {
     const quarter = Date.parse(meterGap.quarter);
-    const dateTime = new Intl.DateTimeFormat(en ? "en-GB" : "nl-NL", {
-      timeZone: "Europe/Amsterdam", day: "numeric", month: "short", year: "numeric",
-      hour: "2-digit", minute: "2-digit"
-    });
+    const dateTime = formatDate(lang, {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"});
     const meters = (Array.isArray(meterGap.meters) ? meterGap.meters : [])
       .filter(id => typeof id === "string" && /^[a-z0-9_]+\.[a-z0-9_]+$/.test(id));
     const interval = Number.isFinite(quarter) ? dateTime.format(quarter) : "—";
-    const source = meters.join(", ") || (en ? "meter unknown" : "meter onbekend");
-    gapNote = en ? `<small>Measurement gap from ${interval} · ${source}</small>` :
-      `<small>Meetgat vanaf ${interval} · ${source}</small>`;
+    const source = meters.join(", ") || t("meter onbekend","meter unknown");
+    gapNote = `<small>${t("Meetgat vanaf","Measurement gap from")} ${interval} · ${source}</small>`;
   }
   if (item.state === "unavailable" || last === null || !Number.isFinite(stamp) ||
       (!meterGap && Date.now()-updated > 35*60000))
-    return `<section class="summary battery"><h3>Batterijresultaat</h3>${gapNote}Geen actuele berekening</section>`;
-  const cash = new Intl.NumberFormat(en?"en-GB":"nl-NL",{style:"currency",currency:"EUR"});
+    return `<section class="summary battery"><h3>${t("Batterijresultaat","Battery result")}</h3>${gapNote}${t("Geen actuele berekening","No current calculation")}</section>`;
+  const cash = euro(lang);
   const money = n => numeric(n) === null ? "—" : cash.format(Math.abs(+n)<0.005 ? 0 : +n);
-  const number = (v,places=1) => numeric(v) === null ? "—" : (+v).toFixed(places).replace(".",",");
+  const number = (v,places=1) => numeric(v) === null ? "—" : decimal(+v, places, lang);
   const percent = v => numeric(v) === null ? "—" : number(v*100)+"%";
   const label = v => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ?
-    new Intl.DateTimeFormat("nl-NL",{day:"numeric",month:"short",timeZone:"Europe/Amsterdam"}).format(new Date(v+"T12:00Z")) : "—";
+    formatDate(lang, {day:"numeric",month:"short"}).format(new Date(v+"T12:00Z")) : "—";
   const days = Array.isArray(a.history) ? a.history.slice(-7) : [];
   return `<section class="summary battery">
-    <h3>Batterijresultaat · indicatief</h3>
-    ${a.price_sources?.Tenergy ? "<small>Inclusief voorlopige onbalansprijzen van Tenergy</small>" : ""}
+    <h3>${t("Batterijresultaat · indicatief","Battery result · indicative")}</h3>
+    ${a.price_sources?.Tenergy ? `<small>${t("Inclusief voorlopige onbalansprijzen van Tenergy","Includes provisional Tenergy imbalance prices")}</small>` : ""}
     ${gapNote}
-    ${Number.isFinite(Date.parse(a.resumed_at)) ? `<small>Hervat op ${new Intl.DateTimeFormat("nl-NL", {
-      timeZone: "Europe/Amsterdam", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
-    }).format(new Date(a.resumed_at))} · openingskosten geschat</small>` : ""}
-    ${priceGap ? `<small>Actueel resultaat onbekend · voor ${number(a.missing_quarters,0)} kwartieren ontbreken prijzen</small>` : ""}
-    <div class="detail"><span>${waiting ? "Laatst betrouwbaar · " : ""}${label(a.date)}${a.complete ? "" : " tot "+clock.format(stamp)}</span>
+    ${Number.isFinite(Date.parse(a.resumed_at)) ? `<small>${t("Hervat op","Resumed on")} ${formatDate(lang, {
+      day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
+    }).format(new Date(a.resumed_at))} · ${t("openingskosten geschat","estimated opening cost")}</small>` : ""}
+    ${priceGap ? `<small>${t("Actueel resultaat onbekend","Current result unavailable")} · ${t(`voor ${number(a.missing_quarters,0)} kwartieren ontbreken prijzen`,`missing prices for ${number(a.missing_quarters,0)} quarters`)}</small>` : ""}
+    <div class="detail"><span>${waiting ? t("Laatst betrouwbaar · ","Last reliable result · ") : ""}${label(a.date)}${a.complete ? "" : t(" tot "," to ")+time.format(stamp)}</span>
       <strong>${money(last)}</strong></div>
-    ${a.contract_start ? `<small>Contractstart · ${label(a.contract_start)} ${/^\d{4}-/.test(a.contract_start)?a.contract_start.slice(0,4):""}</small>` : ""}
-    ${periodView(a.periods,range,config,money,en)}
-    ${config.show_earnings ? earningsView(a,money,label,en):""}
-    ${config.show_audit ? auditView(a,money,label):""}
+    ${a.contract_start ? `<small>${t("Contractstart","Contract start")} · ${label(a.contract_start)} ${/^\d{4}-/.test(a.contract_start)?a.contract_start.slice(0,4):""}</small>` : ""}
+    ${periodView(a.periods,range,config,money,lang)}
+    ${config.show_earnings ? earningsView(a,money,label,lang):""}
+    ${config.show_audit ? auditView(a,money,label,lang):""}
     <div class="summary-grid">
-      ${a.periods && config.show_periods ? "" : `<div>Handel<b>${money(a.trading)}</b></div>
-      <div>Besparing<b>${money(a.savings)}</b></div>`}
-      <div>Voorraad (DC)<b>${number(a.stock)} kWh</b></div>
-      <div>Voorraadkosten<b>${money(a.cost)}</b></div>
-      <div>Laadrendement<b>${percent(a.eta_in)}</b></div>
-      <div>Ontlaadrendement<b>${percent(a.eta_out)}</b></div>
-      <div>Cyclus incl. opslag · ${percent(a.cycle)}</div>
+      ${a.periods && config.show_periods ? "" : `<div>${t("Handel","Trading")}<b>${money(a.trading)}</b></div>
+      <div>${t("Besparing","Savings")}<b>${money(a.savings)}</b></div>`}
+      <div>${t("Voorraad (DC)","Stored energy (DC)")}<b>${number(a.stock)} kWh</b></div>
+      <div>${t("Voorraadkosten","Stored energy cost")}<b>${money(a.cost)}</b></div>
+      <div>${t("Laadrendement","Charging efficiency")}<b>${percent(a.eta_in)}</b></div>
+      <div>${t("Ontlaadrendement","Discharging efficiency")}<b>${percent(a.eta_out)}</b></div>
+      <div>${t("Cyclus incl. opslag","Round trip incl. storage")} · ${percent(a.cycle)}</div>
     </div>
     <div class="battery-days">${days.map(d=>`<div><small>${label(d.date)}</small><b>${money(d.result)}</b></div>`).join("")}</div>
 
-    <small>Meetdekking ${percent(a.coverage)}</small>
-    <small>Gemeten lading · ${number(a.observed_soc,0)}% · voorraad geschat</small>
-    ${a.reference ? "<small>Rekenvoorbeeld met historische tariefcomponenten</small>" : ""}
+    <small>${t("Meetdekking","Measurement coverage")} ${percent(a.coverage)}</small>
+    <small>${t("Gemeten lading","Measured charge")} · ${number(a.observed_soc,0)}% · ${t("voorraad geschat","estimated stored energy")}</small>
+    ${a.reference ? `<small>${t("Rekenvoorbeeld met historische tariefcomponenten","Example using historical tariff components")}</small>` : ""}
   </section>`;
 }
 
-function resultView(data) {
+function resultView(data, lang) {
+  const t = translate(lang);
   const month = data.get("provider_month");
   if (!month) return "";
-  const money = new Intl.NumberFormat("nl-NL",{style:"currency",currency:"EUR"});
+  const money = euro(lang);
   const line = (key,label) => {
     const item = data.get("provider_"+key);
     const value = numeric(item?.state);
@@ -252,30 +268,32 @@ function resultView(data) {
   const audit = data.get("provider_day")?.attributes;
   const compared = numeric(audit?.tennet_compared), matched = numeric(audit?.tennet_matched);
   const check = compared > 0 && matched !== null ?
-    `<div>Laatste dag · ${matched}/${compared} onbalansprijzen gelijk aan TenneT</div>` : "";
-  return `<section class="summary results"><h3>Balans · voordeel t.o.v. vast</h3>
-    <div class="summary-grid">${line("day","Laatste dag")}${line("month","Maand")}
-    ${line("year","Jaar")}<div>${count ?? "—"} verwerkte dagen deze maand · incl. btw en leveringskosten</div>${check}</div></section>`;
+    `<div>${t("Laatste dag","Latest day")} · ${matched}/${compared} ${t("onbalansprijzen gelijk aan TenneT","imbalance prices match TenneT")}</div>` : "";
+  return `<section class="summary results"><h3>${t("Balans · voordeel t.o.v. vast","Balans · savings versus fixed rate")}</h3>
+    <div class="summary-grid">${line("day",t("Laatste dag","Latest day"))}${line("month",t("Maand","Month"))}
+    ${line("year",t("Jaar","Year"))}<div>${count ?? "—"} ${t("verwerkte dagen deze maand · incl. btw en leveringskosten","processed days this month · incl. VAT and supply fees")}</div>${check}</div></section>`;
 }
 
-function summaryView(data) {
+function summaryView(data, lang) {
+  const t = translate(lang);
   const value = key => numeric(data.get(key + "_24h")?.state);
-  const number = new Intl.NumberFormat("nl-NL", {minimumFractionDigits:2, maximumFractionDigits:5});
+  const number = new Intl.NumberFormat(locale(lang), {minimumFractionDigits:2, maximumFractionDigits:5});
+  const priceFormat = euro(lang, {minimumFractionDigits:2, maximumFractionDigits:5});
   const item = (label, key, energyKey) => {
     const price = value(key);
     const energy = energyKey ? value(energyKey) : null;
     return `<div><small>${label}</small>
-      <b>${price === null ? "—" : "€ " + number.format(price) + "/kWh"}</b>
+      <b>${price === null ? "—" : priceFormat.format(price) + "/kWh"}</b>
       ${energyKey ? "<small>" + (energy === null ? "—" : number.format(energy) + " kWh") + "</small>" : ""}
     </div>`;
   };
-  return `<section class="summary"><h3>Prijzen afgelopen 24 uur</h3>
+  return `<section class="summary"><h3>${t("Prijzen afgelopen 24 uur","Prices over the last 24 hours")}</h3>
     <div class="summary-grid">
-      ${item("Gemiddelde inkoopprijs","average_import","import_energy")}
-      ${item("Gemiddelde exportprijs","average_export","export_energy")}
-      ${item("Laagste inkoopprijs","lowest_import")}
-      ${item("Hoogste exportprijs","highest_export")}
-      ${item("Inkoopprijs verkochte stroom","matched_price","matched_energy")}
+      ${item(t("Gemiddelde inkoopprijs","Average import price"),"average_import","import_energy")}
+      ${item(t("Gemiddelde exportprijs","Average export price"),"average_export","export_energy")}
+      ${item(t("Laagste inkoopprijs","Lowest import price"),"lowest_import")}
+      ${item(t("Hoogste exportprijs","Highest export price"),"highest_export")}
+      ${item(t("Inkoopprijs verkochte stroom","Purchase price of exported energy"),"matched_price","matched_energy")}
     </div></section>`;
 }
 
@@ -350,9 +368,9 @@ class BalansCard extends HTMLElement {
   set hass(hass) {
     const groups = sources(hass);
     if (!groups.has(this.selected)) this.selected = null;
-    const en = hass?.language?.startsWith("en") || false;
-    const languageChanged = en !== this.en;
-    this.en = en;
+    const lang = language(hass);
+    const languageChanged = lang !== this.lang;
+    this.lang = lang;
     const changed = languageChanged || [...groups.keys()].join(",") !== [...(this.groups?.keys() || [])].join(",");
     this.groups = groups;
     const next = groups.get(this.sourceId) || new Map();
@@ -369,6 +387,8 @@ class BalansCard extends HTMLElement {
   getGridOptions() { return {columns:12, min_columns:6, rows:"auto"}; }
   render() {
     if (!this.config || !this.groups) return;
+    const lang = this.lang;
+    const t = translate(lang);
     const id = this.sourceId;
     const data = this.groups.get(id);
     const root = this.shadowRoot;
@@ -385,19 +405,19 @@ class BalansCard extends HTMLElement {
       });
       if (this.groups.size < 2 || this.config.entry) return;
       const picker = document.createElement("select");
-      picker.setAttribute("aria-label","Prijsbron");
+      picker.setAttribute("aria-label",t("Prijsbron","Price source"));
       picker.style.cssText = "font:inherit;color:inherit;background:var(--card-background-color);border:1px solid var(--divider-color,#8884);border-radius:8px;padding:6px;margin-bottom:12px;max-width:100%";
-      for (const key of this.groups.keys()) picker.add(new Option(sourceName(key,this.groups),key));
+      for (const key of this.groups.keys()) picker.add(new Option(sourceName(key,this.groups,lang),key));
       picker.value = id;
       picker.onchange = () => { this.selected = picker.value; this.data = null; this.render(); };
       root.querySelector("ha-card").prepend(picker);
     };
-    if (!data) return content("Balans Energie · Geen prijsbron beschikbaar");
-    content(imbalanceView(data,this.chart,sourceName(id,this.groups),Date.now()) +
-      (this.config.show_battery ? batteryView(data,this.config,this.range,this.en) : "") +
-      (this.config.show_market ? marketView(data) : "") +
-      (this.config.show_results ? resultView(data) : "") +
-      (this.config.show_summary ? summaryView(data) : ""));
+    if (!data) return content(t("Balans Energie · Geen prijsbron beschikbaar","Balans Energie · No price source available"));
+    content(imbalanceView(data,this.chart,sourceName(id,this.groups,lang),Date.now(),lang) +
+      (this.config.show_battery ? batteryView(data,this.config,this.range,lang) : "") +
+      (this.config.show_market ? marketView(data,lang) : "") +
+      (this.config.show_results ? resultView(data,lang) : "") +
+      (this.config.show_summary ? summaryView(data,lang) : ""));
   }
 }
 
@@ -421,13 +441,16 @@ class BalansEditor extends HTMLElement {
     const groups = sources(hass);
     this.groups = groups;
     const ids = [...groups.keys()];
-    if (JSON.stringify(ids) === JSON.stringify(this.ids)) return;
+    const lang = language(hass);
+    if (lang === this.lang && JSON.stringify(ids) === JSON.stringify(this.ids)) return;
+    this.lang = lang;
     this.ids = ids;
     this.render();
   }
   setConfig(config) { this.config = config; this.render(); }
   render() {
     if (!this.config) return;
+    const t = translate(this.lang);
     const c = {...defaults,...this.config};
     const root = this.shadowRoot;
     root.innerHTML = `<style>
@@ -452,18 +475,18 @@ class BalansEditor extends HTMLElement {
       root.append(label);
     };
     if (this.ids?.length>1 || c.entry)
-      field("entry","Prijsbron",[["","Automatisch"],...(this.ids||[]).map(id=>[id,sourceName(id,this.groups)])]);
-    field("mode","Weergave",[["compact","Compact"],["standard","Standaard"]]);
+      field("entry",t("Prijsbron","Price source"),[["",t("Automatisch","Automatic")],...(this.ids||[]).map(id=>[id,sourceName(id,this.groups,this.lang)])]);
+    field("mode",t("Weergave","Display"),[["compact",t("Compact","Compact")],["standard",t("Standaard","Standard")]]);
     c.show_chart ??= c.mode !== "compact";
-    field("show_chart","Prijsgrafiek");
-    field("show_battery","Batterijresultaat");
-    field("show_periods","Dag-, maand- en jaarresultaten");
-    field("show_quality","Prijsstatus per periode");
-    field("show_earnings","Dagelijkse en cumulatieve winst");
-    field("show_audit","Controle met Balans");
-    field("show_market","Marktsignalen");
-    field("show_results","Voordeel t.o.v. vast");
-    field("show_summary","Prijzen afgelopen 24 uur");
+    field("show_chart",t("Prijsgrafiek","Price chart"));
+    field("show_battery",t("Batterijresultaat","Battery result"));
+    field("show_periods",t("Dag-, maand- en jaarresultaten","Day, month and year results"));
+    field("show_quality",t("Prijsstatus per periode","Price status by period"));
+    field("show_earnings",t("Dagelijkse en cumulatieve winst","Daily and cumulative earnings"));
+    field("show_audit",t("Controle met Balans","Balans comparison"));
+    field("show_market",t("Marktsignalen","Market signals"));
+    field("show_results",t("Voordeel t.o.v. vast","Savings versus fixed rate"));
+    field("show_summary",t("Prijzen afgelopen 24 uur","Prices over the last 24 hours"));
   }
 }
 
@@ -473,6 +496,6 @@ if (!customElements.get(tag)) {
   window.customCards ??= [];
   window.customCards.push({
     type:tag, name:"Balans Energie", preview:true,
-    description:"Onbalans voor afname en de afgelopen 24 uur.",
+    description:"Current import imbalance and the last 24 hours.",
   });
 }

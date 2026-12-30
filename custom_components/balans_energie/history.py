@@ -3,11 +3,10 @@ from bisect import bisect_right
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from math import isfinite
-from zoneinfo import ZoneInfo
 
+from .const import NL
 from .finance import Stock, Flow, account
 
-NL = ZoneInfo("Europe/Amsterdam")
 D = Decimal
 ZERO = D(0)
 MIN_QUARTER_COVERAGE = 810

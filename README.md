@@ -4,7 +4,7 @@
 
 ![Balans Energie](custom_components/balans_energie/brand/icon.png)
 
-See the current imbalance value for electricity imports, the last value reported by Balans and a rolling 24-hour chart. The integration includes 26 entities by default and a dashboard card with Dutch labels. It works without Modbus.
+See the current imbalance value for electricity imports, the last value reported by Balans and a rolling 24-hour chart. The integration includes 26 entities by default and a dashboard card in Dutch and English. It works without Modbus.
 
 *The screenshot uses fictional data. Gaps indicate missing values.*
 
@@ -35,6 +35,8 @@ Select **Effective import price (estimate)** for grid consumption and **Effectiv
 The integration requests the Balans price list once a minute. The original entities show the raw import value for the current quarter, the latest available import value, its age in whole minutes, the number of priced quarters, the last successful update and the connection status. Check `provisional` and `fresh` for the provider's status. A successful connection can still return an empty quarter.
 
 After a restart the integration reconstructs the latest value from the available history. Age starts at `updatedAt` when available, otherwise at the quarter start. The `age_source` attribute identifies which timestamp was used.
+
+The dashboard card and editor follow your Home Assistant profile language. Dutch and English are available, with English as the fallback. Prices and monetary results are shown in EUR, the currency of the source data.
 
 ### Market estimates
 
