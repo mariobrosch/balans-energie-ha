@@ -114,24 +114,21 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
             sensors, binary = [], []
             await setup_sensors(self.hass, entry, sensors.extend)
             await setup_binary(self.hass, entry, binary.extend)
-            self.assertEqual(len(sensors), 29)
-            next_24h = next(sensor for sensor in sensors
-                            if sensor.entity_description.key == "epex_next_24h")
-            self.assertFalse(next_24h.available)
+            self.assertEqual(len(sensors), 25)
             import json
             sensors[-1].coordinator.data = {"provider_day": {"savings_vs_fixed_eur": Decimal("-0.55")}}
             self.assertEqual(sensors[-3].native_value, Decimal("-0.55"))
             json.dumps(sensors[-3].extra_state_attributes)
-            self.assertEqual(public.get.call_count, 2)
+            self.assertEqual(public.get.call_count, 1)
             self.assertGreater(coordinator._next_market - self.hass.loop.time(), 590)
             self.assertEqual(sensors[13].native_value, Decimal("0.09111"))
             self.assertIsNone(sensors[14].native_value)
             self.assertEqual(sensors[15].native_value, "Balans")
             self.assertEqual(sensors[16].native_value, "stale")
-            self.assertEqual(sensors[19].native_value, Decimal("0.09111"))
-            self.assertEqual(sensors[19].extra_state_attributes["source"], "Balans")
-            self.assertEqual(sensors[20].native_unit_of_measurement, "EUR/kWh")
-            self.assertFalse(sensors[20].available)
+            self.assertEqual(sensors[17].native_value, Decimal("0.09111"))
+            self.assertEqual(sensors[17].extra_state_attributes["source"], "Balans")
+            self.assertEqual(sensors[18].native_unit_of_measurement, "EUR/kWh")
+            self.assertFalse(sensors[18].available)
             summary = sensors[5].coordinator
             self.assertEqual(summary.update_interval.total_seconds(), 300)
             self.assertIsNone(sensors[5].native_value)
@@ -150,16 +147,14 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(sensors[0].extra_state_attributes["fresh"])
             self.assertEqual(sensors[1].native_value, 1)
             self.assertTrue(binary[0].is_on)
-            coordinator._spot[int(start.timestamp())] = Decimal("-0.05")
+            observed = start.replace(minute=48)
+            coordinator._market = ({}, {int(observed.timestamp()): Decimal("-0.05")})
             fetch.side_effect = PriceError("http_error")
-            with patch("custom_components.balans_energie.coordinator.dt_util.utcnow", return_value=start):
+            with patch("custom_components.balans_energie.coordinator.dt_util.utcnow", return_value=observed):
                 await coordinator.async_refresh()
-            self.assertTrue(next_24h.available)
-            self.assertEqual(next_24h.native_value, Decimal("-0.05"))
-            self.assertEqual(next_24h.extra_state_attributes["prices"],
-                             [{"start": start.isoformat(), "value": "-0.05"}])
-            self.assertTrue(sensors[17].available)
-            self.assertEqual(sensors[17].native_value, Decimal("-0.05"))
+            self.assertTrue(sensors[14].available)
+            self.assertEqual(sensors[14].native_value, Decimal("-0.05"))
+            self.assertFalse(sensors[17].available)
             market_mode = next(sensor for sensor in sensors
                                if sensor.entity_description.key == "market_mode")
             self.assertFalse(market_mode.available)
@@ -183,28 +178,6 @@ class IntegrationTests(unittest.IsolatedAsyncioTestCase):
             fetch.side_effect = PriceError("invalid_auth")
             with self.assertRaises(ConfigEntryAuthFailed):
                 await coordinator._async_update_data()
-
-    async def test_public_cache(self):
-        from datetime import datetime, timezone
-        from custom_components.balans_energie.coordinator import BalansEnergieCoordinator
-
-        coordinator = BalansEnergieCoordinator(self.hass, self.entry, MagicMock())
-        public = MagicMock()
-        response = public.get.return_value.__aenter__.return_value
-        response.status = 200
-        response.json = AsyncMock(return_value={
-            "unit": "EUR / MWh", "unix_seconds": [900], "price": [45]})
-        with patch("homeassistant.helpers.aiohttp_client.async_get_clientsession",
-                   return_value=public):
-            await coordinator._refresh_spot()
-            await coordinator._refresh_spot()
-            public.get.assert_called_once()
-            coordinator._next_spot = 0
-            response.json.side_effect = TimeoutError()
-            await coordinator._refresh_spot()
-        coordinator._select((), datetime.fromtimestamp(900, timezone.utc))
-        self.assertEqual(coordinator.values["effective_export"], Decimal("0.045"))
-        self.assertEqual(coordinator.values["effective_import_source"], "EPEX")
 
     async def test_installation_reconfigure(self):
         from unittest.mock import MagicMock

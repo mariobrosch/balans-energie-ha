@@ -4,9 +4,7 @@
 
 ![Balans Energie](custom_components/balans_energie/brand/icon.png)
 
-See the current imbalance value for electricity imports, the last value reported by Balans and a rolling 24-hour chart. The integration includes 29 entities by default and a dashboard card with Dutch labels. It works without Modbus.
-
-<img src="docs/dashboard.png" width="460" alt="Example showing Balans values and orange Tenergy estimates and a purple EPEX line on a quarter-hour chart">
+See the current imbalance value for electricity imports, the last value reported by Balans and a rolling 24-hour chart. The integration includes 26 entities by default and a dashboard card with Dutch labels. It works without Modbus.
 
 *The screenshot uses fictional data. Gaps indicate missing values.*
 
@@ -28,15 +26,9 @@ For manual installation, copy `custom_components/balans_energie` into `config/cu
 
 Select **Effective import price (estimate)** for grid consumption and **Effective export price (estimate)** for grid return. Both are current EUR/kWh prices. Keep your existing cumulative kWh meters. The source attribute shows which price was used.
 
-- Import uses the Balans quarter, then Tenergy, then Dutch day-ahead prices. This assumes the raw Balans value is EUR/kWh, including provisional or stale reports for that quarter.
-- Export uses Tenergy, then Dutch day-ahead prices. Balans provides no verified quarter-hour export price here.
+- Import uses the Balans quarter, then Tenergy. This assumes the raw Balans value is EUR/kWh, including provisional or stale reports for that quarter.
+- Export uses Tenergy. Balans provides no verified quarter-hour export price here.
 - Under **Reconfigure**, set each direction separately. The calculation is (source + tax + fee) × (1 + VAT / 100). All adjustments default to zero. Enter deductions as negative fees. Check for tax already included by the source. Estimates can change during a quarter and do not retroactively correct recorded costs.
-
-The purple step line and EPEX market price show unadjusted Dutch day-ahead data. EPEX minimum tomorrow exposes the available quarters in its prices attribute, using Dutch calendar days. No separate integration or token is needed. A public request every 15 minutes retrieves yesterday through tomorrow without dashboard credentials. Cached prices apply only to their own quarters. Missing data leaves gaps.
-
-**EPEX minimum next 24 hours** exposes up to 96 published quarters in its `prices` attribute, starting with the current quarter. Each row has an ISO 8601 UTC `start` and an EPEX market price `value` in EUR/kWh. The sensor state is the lowest available price. Automations that need a continuous device run should check for consecutive quarters because unpublished prices are omitted.
-
-Source [Energy-Charts](https://api.energy-charts.info/) / Bundesnetzagentur | SMARD.de under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Converted from EUR/MWh to EUR/kWh.
 
 ## Reading the dashboard
 
@@ -96,13 +88,13 @@ reviewed revisions and the separate attribution for electricity price data.
 
 ## Experimental market signals
 
-The experimental market signals are separate from the Energy dashboard price estimates. The Energy estimates can fall back to spot prices without a confirmed plan.
+The experimental market signals are separate from the Energy dashboard price estimates.
 
 * **Observed market signals** lists positive directions. Check the four attributes for import and export under aFRR and dynamic plans. Null means missing evidence. Complete empty discovery means no activation observed through the indicated time. A plan is not a measured flow.
-* **Export imbalance raw value** and the raw attributes preserve dashboard numbers without assuming a billing unit.
-* **Indicative market import** and **Indicative market export** use current Tenergy minutes. Simulated aFRR cases reverse the normal take/feed selection. Actual activations still require field verification. Combined plans and dynamic export have no estimate. Only a confirmed dynamic import plan missing a provider value permits an EPEX estimate. A reported dynamic price remains raw pending unit verification.
+* The `raw` attribute on **Observed market signals** preserves dashboard prices, including export, without assuming a billing unit.
+* **Indicative market import** and **Indicative market export** use current Tenergy minutes. Simulated aFRR cases reverse the normal take/feed selection. Actual activations still require field verification. Combined plans and dynamic export have no estimate. A reported dynamic price remains raw pending unit verification.
 
-Evidence expires after three minutes at selection time. The first three minutes of Tenergy data in each quarter are excluded for possible lag. Five-minute polling can produce gaps. No settlement or tariff adjustment is implied. During dashboard outages after setup, public EPEX and indicative Tenergy export can still update.
+Evidence expires after three minutes at selection time. The first three minutes of Tenergy data in each quarter are excluded for possible lag. Five-minute polling can produce gaps. No settlement or tariff adjustment is implied. During dashboard outages after setup, indicative Tenergy export can still update.
 
 If login returns no installation ID, the summary checks the customer index for a single dashboard link. With multiple installations, select the ID explicitly through reconfiguration.
 

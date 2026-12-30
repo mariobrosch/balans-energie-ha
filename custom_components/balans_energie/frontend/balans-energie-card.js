@@ -23,10 +23,6 @@ function sourceName(id, groups) {
   return groups.size > 1 ? "Dashboard " + ([...groups.keys()].indexOf(id) + 1) : "Live · onbalans";
 }
 
-function defaultSource(groups) {
-  return groups.keys().next().value;
-}
-
 function imbalanceView(data, chart, label, now) {
   const selected = data.get("selected_import");
   const estimate = selected?.attributes.source === "Tenergy";
@@ -52,31 +48,18 @@ function imbalanceView(data, chart, label, now) {
   const history = data.get("import_source")?.attributes.history ?? data.get("price_count")?.attributes.history ?? [];
   const rows = history.map(p=>({t:Date.parse(p.start),v:numeric(p.value),market:p.source==="Tenergy"}))
     .filter(p=>p.t>=from && p.t<end && p.v!==null);
-  const spot = (data.get("epex_price")?.attributes.history ?? [])
-    .map(p=>({t:Date.parse(p.start),v:numeric(p.value)}))
-    .filter(p=>p.t>=from && p.t<end && p.v!==null);
-  const scale = [...rows,...spot].map(p=>p.v);
+  const scale = rows.map(p=>p.v);
   const max = Math.max(0,...scale), min = Math.min(0,...scale);
   const y = v => 124-112*(v-min)/(max-min||1);
   const bars = rows.map(({t,v,market})=>
     `<rect x="${(t-from)/quarter*10+1}" width="8" y="${Math.min(y(v),y(0))}"
       height="${Math.max(1,Math.abs(y(v)-y(0)))}" fill="var(--${market?"market":"accent"})">
       <title>${period(t)} · ${market?"Tenergy (indicatief)":"Balans"} · ${raw(v)}</title></rect>`).join("");
-  const line = spot.map(({t,v},i)=>{
-    const x = (t-from)/quarter*10;
-    const prev = spot[i-1];
-    const join = prev?.t===t-quarter ? `M${x} ${y(prev.v)}V${y(v)}` : `M${x} ${y(v)}`;
-    return `<path d="${join}h10" vector-effect="non-scaling-stroke">
-      <title>${period(t)} · EPEX NL · ${raw(v)} €/kWh</title></path>`;
-  }).join("");
-  const priceNow = spot.find(p=>p.t===end-quarter);
   const plot = !chart ? "" : `<div class="detail">Afgelopen 24 uur · ${rows.length} van 96 kwartieren</div>
     <small class="legend">Balans</small>
     ${rows.some(p=>p.market)?'<small class="legend market">Tenergy · indicatief</small>':""}
-    ${line?`<small class="legend spot">EPEX NL${priceNow?" · "+raw(priceNow.v)+" €/kWh":""}</small>`:""}
-    <svg viewBox="0 0 960 136" preserveAspectRatio="none" role="img" aria-label="Onbalans en EPEX NL van de afgelopen 24 uur">
-    <path d="M0 ${y(0)}H960" stroke="currentColor" opacity=".4"/>${bars}
-    <g class="spot-line" stroke="var(--spot)" stroke-width="2" fill="none">${line}</g></svg>
+    <svg viewBox="0 0 960 136" preserveAspectRatio="none" role="img" aria-label="Onbalans van de afgelopen 24 uur">
+    <path d="M0 ${y(0)}H960" stroke="currentColor" opacity=".4"/>${bars}</svg>
     <div class="axis">${[0,6,12,18,24].map(h=>`<span>${clock.format(from+h*3600000)}</span>`).join("")}</div>`;
   return `<header><span class="title">Balans Energie</span><small class="badge">${label}</small></header>
     <div class="prices"><div><small>Afname nu · ${period(end-quarter)}</small><strong>${raw(value)}</strong>
@@ -100,8 +83,7 @@ function marketView(data) {
     const row = data.get(key);
     const value = numeric(row?.state);
     if (!live || value === null || row.attributes.period_start !== attrs.period_start) return "—";
-    const source = row.attributes.source === "EPEX" ? "EPEX" : "Tenergy";
-    return value.toFixed(5).replace(".", ",") + " · " + source;
+    return value.toFixed(5).replace(".", ",") + " · Tenergy";
   };
   return `<section class="summary signals"><h3>Markt · indicatief in €/kWh</h3>
     <div class="summary-grid">${["import","export"].map(d =>
@@ -195,11 +177,28 @@ function batteryView(data, config, range, en) {
   if (!item) return "";
   const a = item.attributes;
   const stamp = Date.parse(a.through);
-  const waiting = numeric(a.missing_quarters) > 0;
+  const priceGap = numeric(a.missing_quarters) > 0;
+  const meterGap = a.measurement_gap;
+  const waiting = priceGap || meterGap;
   const last = waiting ? numeric(a.result) : numeric(item.state);
-  const updated = waiting ? numeric(a.meter_end)*1000 : stamp;
-  if (item.state === "unavailable" || last === null || !Number.isFinite(stamp) || Date.now()-updated > 35*60000)
-    return '<section class="summary battery"><h3>Batterijresultaat</h3>Geen actuele berekening</section>';
+  const updated = priceGap ? numeric(a.meter_end)*1000 : stamp;
+  let gapNote = "";
+  if (meterGap) {
+    const quarter = Date.parse(meterGap.quarter);
+    const dateTime = new Intl.DateTimeFormat(en ? "en-GB" : "nl-NL", {
+      timeZone: "Europe/Amsterdam", day: "numeric", month: "short", year: "numeric",
+      hour: "2-digit", minute: "2-digit"
+    });
+    const meters = (Array.isArray(meterGap.meters) ? meterGap.meters : [])
+      .filter(id => typeof id === "string" && /^[a-z0-9_]+\.[a-z0-9_]+$/.test(id));
+    const interval = Number.isFinite(quarter) ? dateTime.format(quarter) : "—";
+    const source = meters.join(", ") || (en ? "meter unknown" : "meter onbekend");
+    gapNote = en ? `<small>Measurement gap from ${interval} · ${source}</small>` :
+      `<small>Meetgat vanaf ${interval} · ${source}</small>`;
+  }
+  if (item.state === "unavailable" || last === null || !Number.isFinite(stamp) ||
+      (!meterGap && Date.now()-updated > 35*60000))
+    return `<section class="summary battery"><h3>Batterijresultaat</h3>${gapNote}Geen actuele berekening</section>`;
   const cash = new Intl.NumberFormat(en?"en-GB":"nl-NL",{style:"currency",currency:"EUR"});
   const money = n => numeric(n) === null ? "—" : cash.format(Math.abs(+n)<0.005 ? 0 : +n);
   const number = (v,places=1) => numeric(v) === null ? "—" : (+v).toFixed(places).replace(".",",");
@@ -210,8 +209,12 @@ function batteryView(data, config, range, en) {
   return `<section class="summary battery">
     <h3>Batterijresultaat · indicatief</h3>
     ${a.price_sources?.Tenergy ? "<small>Inclusief voorlopige onbalansprijzen van Tenergy</small>" : ""}
-    ${waiting ? `<small>Actueel resultaat onbekend · voor ${number(a.missing_quarters,0)} kwartieren ontbreken prijzen</small>` : ""}
-    <div class="detail"><span>${waiting ? "Laatst berekend · " : ""}${label(a.date)}${a.complete ? "" : " tot "+clock.format(stamp)}</span>
+    ${gapNote}
+    ${Number.isFinite(Date.parse(a.resumed_at)) ? `<small>Hervat op ${new Intl.DateTimeFormat("nl-NL", {
+      timeZone: "Europe/Amsterdam", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
+    }).format(new Date(a.resumed_at))} · openingskosten geschat</small>` : ""}
+    ${priceGap ? `<small>Actueel resultaat onbekend · voor ${number(a.missing_quarters,0)} kwartieren ontbreken prijzen</small>` : ""}
+    <div class="detail"><span>${waiting ? "Laatst betrouwbaar · " : ""}${label(a.date)}${a.complete ? "" : " tot "+clock.format(stamp)}</span>
       <strong>${money(last)}</strong></div>
     ${a.contract_start ? `<small>Contractstart · ${label(a.contract_start)} ${/^\d{4}-/.test(a.contract_start)?a.contract_start.slice(0,4):""}</small>` : ""}
     ${periodView(a.periods,range,config,money,en)}
@@ -283,7 +286,7 @@ function summaryView(data) {
 
 const css = `
 :host{display:block;--muted:var(--secondary-text-color,#777);--soft:color-mix(in srgb,currentColor 6%,transparent);
- --accent:var(--primary-color,#0789aa);--market:#cb7919;--spot:#9272ee}
+ --accent:var(--primary-color,#0789aa);--market:#cb7919}
 ha-card{display:block;padding:18px;color:var(--primary-text-color);font-variant-numeric:tabular-nums;container-type:inline-size}
 header,.prices,.detail{display:flex;align-items:center;gap:8px}
 header,.detail{justify-content:space-between}
@@ -299,7 +302,6 @@ strong{font-size:clamp(18px,7cqw,30px);display:block;line-height:1.55;letter-spa
 .detail{flex-wrap:wrap}
 .legend{display:inline-flex;align-items:center;gap:5px;margin-right:10px}
 .legend::before{content:"";width:9px;height:9px;border-radius:2px;background:var(--accent)}
-.legend.spot::before{background:var(--spot);width:14px;height:3px}
 .legend.market::before{background:var(--market)}
 .summary{margin-top:16px;border-top:1px solid var(--divider-color,#8884)}
 .ranges{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:12px 0 6px}
@@ -352,13 +354,13 @@ class BalansCard extends HTMLElement {
   }
   set hass(hass) {
     const groups = sources(hass);
-    const group = this.selected || this.config?.entry || defaultSource(groups);
+    if (!groups.has(this.selected)) this.selected = null;
     const en = hass?.language?.startsWith("en") || false;
     const languageChanged = en !== this.en;
     this.en = en;
     const changed = languageChanged || [...groups.keys()].join(",") !== [...(this.groups?.keys() || [])].join(",");
-    const next = groups.get(group) || new Map();
     this.groups = groups;
+    const next = groups.get(this.sourceId) || new Map();
     if (!changed && this.data && next.size === this.data.size &&
         [...next].every(([key,v]) => this.data.get(key) === v)) {
       return;
@@ -366,12 +368,13 @@ class BalansCard extends HTMLElement {
     this.data = next;
     this.render();
   }
-  get chart() { return this.config.show_chart ?? this.config.mode !== "compact"; }
+  get sourceId() { return this.config?.entry || this.selected || this.groups.keys().next().value; }
+  get chart() { return this.config?.show_chart ?? this.config?.mode !== "compact"; }
   getCardSize() { return 3 + (this.chart ? 6 : 0) + (this.config?.show_summary ? 5 : 0); }
   getGridOptions() { return {columns:12, min_columns:6, rows:"auto"}; }
   render() {
     if (!this.config || !this.groups) return;
-    const id = this.selected || this.config.entry || defaultSource(this.groups);
+    const id = this.sourceId;
     const data = this.groups.get(id);
     const root = this.shadowRoot;
     const content = html => {

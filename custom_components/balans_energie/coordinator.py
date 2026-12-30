@@ -7,6 +7,7 @@ from hashlib import sha256
 from aiohttp import ClientError
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import callback
+from homeassistant.helpers import aiohttp_client
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.event import async_track_point_in_utc_time
 from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
@@ -14,12 +15,12 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from homeassistant.util import dt as dt_util
 
-from . import epex, market as market_model
+from . import market as market_model
 from .tenergy import URL, combined, market, activations, quarter_estimates
 from .dashboard import dashboard_values
 from .meters import readings
 from .const import DOMAIN
-from .prices import PriceError
+from .prices import PriceError, apply_tariffs, retry_after_seconds
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -38,8 +39,6 @@ class BalansEnergieCoordinator(DataUpdateCoordinator):
         self._market = ({}, {})
         self._signals = {}
         self._next_market = 0.0
-        self._spot = {}
-        self._next_spot = 0.0
         self._store = None
         self._scope = None
         self._history = None
@@ -63,44 +62,14 @@ class BalansEnergieCoordinator(DataUpdateCoordinator):
             self._history = updated
             self._store.async_delay_save(lambda: updated, 10)
 
-
-    async def _refresh_spot(self):
-        from homeassistant.helpers.aiohttp_client import async_get_clientsession
-        from .prices import retry_after_seconds
-
-        clock = self.hass.loop.time()
-        if clock < self._next_spot:
-            return
-        self._next_spot = clock + 900
-        try:
-            session = async_get_clientsession(self.hass)
-            async with session.get(epex.URL, params=epex.query(dt_util.utcnow()),
-                                   timeout=10, allow_redirects=False) as response:
-                if response.status != 200:
-                    self._next_spot = clock + max(
-                        900, retry_after_seconds(response.headers.get("Retry-After"))
-                    )
-                    return
-                prices = epex.parse_prices(await response.json())
-            if prices:
-                cutoff = int(dt_util.utcnow().timestamp()) - 86400
-                self._spot = {k: v for k, v in self._spot.items() if k >= cutoff}
-                self._spot.update(prices)
-        except (ClientError, OSError, TimeoutError, ValueError, TypeError,
-                KeyError, AttributeError, ArithmeticError):
-            _LOGGER.debug("Energy-Charts unavailable, retaining cached quarters")
-
-
     async def _refresh_market(self):
-        from homeassistant.helpers.aiohttp_client import async_get_clientsession
-        from .prices import retry_after_seconds
 
         clock = self.hass.loop.time()
         if clock < self._next_market:
             return
         self._next_market = clock + 300
         try:
-            session = async_get_clientsession(self.hass)
+            session = aiohttp_client.async_get_clientsession(self.hass)
             async with session.get(URL, timeout=10, allow_redirects=False) as response:
                 if response.status != 200:
                     self._next_market = clock + max(
@@ -117,7 +86,7 @@ class BalansEnergieCoordinator(DataUpdateCoordinator):
             _LOGGER.debug("Tenergy unavailable, retaining cached minutes")
 
     async def _async_update_data(self):
-        await asyncio.gather(self._refresh_market(), self._refresh_spot())
+        await self._refresh_market()
         self._public_values(dt_util.utcnow())
         self.values["meters"] = readings(self.config_entry.data, self.hass.states, dt_util.utcnow())
         if self.hass.loop.time() < self._retry_at:
@@ -137,7 +106,6 @@ class BalansEnergieCoordinator(DataUpdateCoordinator):
             if error.reason == "invalid_auth":
                 raise ConfigEntryAuthFailed("Dashboard login required") from None
             if error.reason == "rate_limited":
-                from .prices import retry_after_seconds
                 self._retry_at = self.hass.loop.time() + retry_after_seconds(error.retry_after)
             else:
                 self._backoff()
@@ -149,21 +117,18 @@ class BalansEnergieCoordinator(DataUpdateCoordinator):
     def _public_values(self, now):
         public = dashboard_values((), now)
         public.update(combined(public, self._market, now))
-        epex.select(public, self._spot, now, {})
-        for key in ("epex_price", "epex_history", "epex_tomorrow", "epex_forecast",
-                    "epex_next_24h", "epex_next_24h_prices",
-                    "indicative_export", "feed_at", "selected_start"):
+        for key in ("indicative_export", "feed_at", "selected_start"):
             self.values[key] = public[key]
 
     def _select(self, prices, now):
         self.values = dashboard_values(prices, now, self.values.get("latest"))
         self.values["meters"] = readings(self.config_entry.data, self.hass.states, now)
         self.values.update(combined(self.values, self._market, now))
-        epex.select(self.values, self._spot, now, self.config_entry.data)
+        apply_tariffs(self.values, self.config_entry.data)
         self.values.update(market_model.archive_summary(self._history or {}))
         snapshot = self.client.market_snapshot
         if isinstance(snapshot, tuple):
-            self.values.update(market_model.select(snapshot, now, self._market, self.values["epex_price"]))
+            self.values.update(market_model.select(snapshot, now, self._market))
 
     @callback
     def start_clock(self):
@@ -200,8 +165,6 @@ class BalansEnergieCoordinator(DataUpdateCoordinator):
 
     async def async_compare_prices(self, installation=None):
         """Manually compare the last successful poll with the sync endpoint."""
-        from homeassistant.exceptions import HomeAssistantError
-        from .prices import retry_after_seconds
 
         clock = self.hass.loop.time()
         if not self.last_update_success or clock < max(self._retry_at, self._compare_after):
@@ -237,7 +200,6 @@ class SummaryCoordinator(DataUpdateCoordinator):
             return await self.client.async_get_summary()
         except PriceError as error:
             if error.reason == "rate_limited":
-                from .prices import retry_after_seconds
                 self._retry_at = self.hass.loop.time() + retry_after_seconds(error.retry_after)
             raise UpdateFailed(f"Dashboard summary: {error.reason}") from None
         except (ClientError, OSError, TimeoutError, ValueError, ArithmeticError):
@@ -271,15 +233,13 @@ class ResultsCoordinator(DataUpdateCoordinator):
         self.closed_days = {}
 
     async def _compare_settlement(self, period):
-        from homeassistant.helpers.aiohttp_client import async_get_clientsession
         from . import settlement
-        from .prices import retry_after_seconds
 
         clock = self.hass.loop.time()
         if clock < self._next_public:
             return {}
         self._next_public = clock + 3600
-        session = async_get_clientsession(self.hass)
+        session = aiohttp_client.async_get_clientsession(self.hass)
         async with session.get(settlement.URL, params=settlement.query(period),
                                timeout=12, allow_redirects=False) as response:
             if response.status != 200:
@@ -295,7 +255,6 @@ class ResultsCoordinator(DataUpdateCoordinator):
         return audit
 
     async def _async_update_data(self):
-        from .prices import retry_after_seconds
         from .results import NL, day_audit, provider_results
 
         if self.hass.loop.time() < self._retry_at:
@@ -360,13 +319,12 @@ class BatteryCoordinator(DataUpdateCoordinator):
         self._pause = {}
 
     async def _fetch(self, source, label):
-        from homeassistant.helpers.aiohttp_client import async_get_clientsession
         from . import settlement
         from .direct import provider_day
         if source == "Balans":
             payload = await self.results.client.async_results("day", label, bare=True)
             return provider_day(payload, label)
-        session = async_get_clientsession(self.hass)
+        session = aiohttp_client.async_get_clientsession(self.hass)
         async with session.get(settlement.URL, params=settlement.query(label),
                                timeout=15, allow_redirects=False) as response:
             if response.status in (429, 503):
@@ -378,7 +336,6 @@ class BatteryCoordinator(DataUpdateCoordinator):
 
     async def _sync(self, data, now):
         from .results import NL
-        from .prices import retry_after_seconds
 
         if self.cache is None:
             self.cache = await self.store.async_load() or {}
@@ -469,6 +426,11 @@ class BatteryCoordinator(DataUpdateCoordinator):
             result = await self.hass.async_add_executor_job(
                 priced_result, data, now, self.cache, self.market._history or {}, jobs, totals,
                 self.config_entry.options.get("contract_start"), self.results.closed_days)
+            gap = result.get("measurement_gap")
+            if gap and "result" not in result and self.data:
+                previous_end = self.data.get("stamp")
+                if previous_end is not None and previous_end <= gap["timestamp"]:
+                    result = {**self.data, **result}
             if totals != self.totals:
                 self.totals = totals
                 self.totals_store.async_delay_save(lambda: self.totals, 5)

@@ -13,12 +13,14 @@ from .history import NL
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, TextSelectorType
 
-from .epex import TARIFFS
 from .meters import METERS, INVERT
 from homeassistant.helpers.selector import EntitySelector, EntitySelectorConfig
 from .live import DashboardClient
 from .const import DOMAIN
-from .prices import PriceError
+from .prices import TARIFFS, PriceError
+
+
+_INSTALLATION_ID = re.compile(r"[a-zA-Z0-9_-]+")
 
 
 class BalansEnergieConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -39,7 +41,7 @@ class BalansEnergieConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         errors = {}
         if user_input is not None:
             installation = user_input.get("installation", "").strip()
-            if installation and not re.fullmatch(r"[a-zA-Z0-9_-]+", installation):
+            if installation and not _INSTALLATION_ID.fullmatch(installation):
                 errors["installation"] = "invalid_installation"
             else:
                 data = dict(entry.data)
@@ -89,7 +91,7 @@ class BalansEnergieConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             email = entry.data["email"] if entry else user_input["email"].strip()
             password = user_input["password"]
             installation = user_input.get("installation", "").strip()
-            if installation and not re.fullmatch(r"[a-zA-Z0-9_-]+", installation):
+            if installation and not _INSTALLATION_ID.fullmatch(installation):
                 return self._login_form(step, {"installation": "invalid_installation"})
             if not entry:
                 await self.async_set_unique_id(email.casefold())

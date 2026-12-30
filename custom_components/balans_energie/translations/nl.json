@@ -110,15 +110,6 @@
       "import_quality": {
         "name": "Kwaliteit afname"
       },
-      "epex_price": {
-        "name": "EPEX marktprijs NL"
-      },
-      "epex_tomorrow": {
-        "name": "EPEX minimum morgen"
-      },
-      "epex_next_24h": {
-        "name": "EPEX minimum komende 24 uur"
-      },
       "effective_import": {
         "name": "Effectieve afnameprijs (indicatief)"
       },
@@ -133,9 +124,6 @@
       },
       "market_export": {
         "name": "Indicatieve marktteruglevering"
-      },
-      "raw_export": {
-        "name": "Ruwe onbalanswaarde teruglevering"
       },
       "provider_day": {
         "name": "Voordeel t.o.v. vast · laatste dag"

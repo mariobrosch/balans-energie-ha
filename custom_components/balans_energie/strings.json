@@ -110,15 +110,6 @@
       "import_quality": {
         "name": "Import quality"
       },
-      "epex_price": {
-        "name": "EPEX market price NL"
-      },
-      "epex_tomorrow": {
-        "name": "EPEX minimum tomorrow"
-      },
-      "epex_next_24h": {
-        "name": "EPEX minimum next 24 hours"
-      },
       "effective_import": {
         "name": "Effective import price (estimate)"
       },
@@ -133,9 +124,6 @@
       },
       "market_export": {
         "name": "Indicative market export"
-      },
-      "raw_export": {
-        "name": "Export imbalance raw value"
       },
       "provider_day": {
         "name": "Savings versus fixed · latest day"

@@ -36,14 +36,6 @@ window.dashboardTest = (() => {
   if(root.querySelector("strong").textContent!=="-0,04000" ||
      !root.querySelector("ha-card").textContent.includes("0,00000 €/kWh") ||
      !root.querySelector("svg title").textContent.includes("Tenergy")) throw Error("Market indication");
-  add("second","epex_price",0,{history:[3,1,0].map(i=>({
-    start:new Date(start-i*900000).toISOString(),value:-i/100
-  }))});
-  card.hass={states};
-  const points=root.querySelectorAll(".spot-line path");
-  if(points.length!==3 || points[1].getAttribute("d").includes("V") ||
-     !points[2].getAttribute("d").includes("V") ||
-     !root.querySelector(".legend.spot").textContent.includes("0,00000")) throw Error("EPEX steps");
   add("second","market_mode","afrr_import",{...attrs,afrr_import:true});
   add("second","market_import",0,attrs);
   add("second","provider_month",-2.5,{period:"2026-12",completed_rows:3});
@@ -51,10 +43,10 @@ window.dashboardTest = (() => {
   if (!root.querySelector(".signals").textContent.includes("aFRR ja") ||
       !root.querySelector(".results").textContent.includes("3 verwerkte dagen")) throw Error("Provider coverage");
   add("second","battery_result",0,{through:new Date().toISOString(),date:"2026-12-19",
-      trading:1,savings:-1,eta_in:0.937,history:[{date:"2026-12-18",result:-1}]});
+      trading:1,savings:-1,eta_in:0.937,coverage:0.95,history:[{date:"2026-12-18",result:-1}]});
   card.hass={states};
   if (!root.querySelector(".battery").textContent.includes("93,7%") ||
-      !root.querySelector(".battery").textContent.includes("geen verzending")) throw Error("Battery view");
+      !root.querySelector(".battery").textContent.includes("Meetdekking 95,0%")) throw Error("Battery view");
   const periods = Object.fromEntries(["day","month","year"].map((k,i)=>[k,
     {result:i-1,days:1,expected:i+1,first:"2026-12-19",last:"2026-12-19",counts:{final:1,provisional:i}}]));
   add("second","battery_result",0,{through:new Date().toISOString(),periods});
@@ -71,7 +63,29 @@ window.dashboardTest = (() => {
   card.hass={states};
   if (!root.querySelector(".battery").textContent.includes("Actueel resultaat onbekend") ||
       !root.querySelector(".battery").textContent.includes("1,55")) throw Error("Missing prices");
+  add("second","battery_result","1.25",{through:new Date().toISOString(),
+      resumed_at:new Date(start).toISOString(),historical_missing_quarters:11,date:"2026-12-19"});
+  card.hass={states};
+  if (!root.querySelector(".battery").textContent.includes("openingskosten geschat")) {
+    throw Error("Battery recovery disclosure");
+  }
   card.setConfig({entry:"second",show_market:false,show_results:false,show_battery:false});
   if (root.querySelector(".results,.signals,.battery")) throw Error("Optional sections");
+  card.setConfig({mode:"compact",show_summary:false,show_market:false,show_results:false,show_battery:false});
+  if (root.querySelector("svg,.summary")) throw Error("Compact view");
+  const picker = root.querySelector("select");
+  picker.value = "second";
+  picker.dispatchEvent(new Event("change"));
+  const remaining = Object.fromEntries(
+    Object.entries(states).filter(([, entity]) => entity.attributes.balans_entry === "live")
+  );
+  card.hass = {states:remaining};
+  if (root.querySelector("select") || root.querySelector("strong")?.textContent !== "—") {
+    throw Error("Fallback after removing the selected dashboard");
+  }
+  card.setConfig({entry:"second"});
+  if (!root.querySelector("ha-card").textContent.includes("Geen prijsbron beschikbaar")) {
+    throw Error("Unavailable configured dashboard");
+  }
   return "Dashboard checks passed";
 })();

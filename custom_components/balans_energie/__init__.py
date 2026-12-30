@@ -92,7 +92,7 @@ async def async_setup_entry(hass: "HomeAssistant", entry: "ConfigEntry") -> bool
 
 
 def _remove_retired_entities(hass, entry):
-    """Clean up the five telemetry entities from 0.9.0 and 0.9.1."""
+    """Remove retired dashboard entities."""
     from homeassistant.helpers import entity_registry as er
     from .const import DOMAIN
 
@@ -101,6 +101,7 @@ def _remove_retired_entities(hass, entry):
         f"{entry.entry_id}_{key}" for key in (
             "battery_soc", "battery_power", "house_power",
             "websocket_connection", "last_live_sample",
+            "epex_price", "epex_tomorrow", "epex_next_24h", "raw_export",
         )
     }
     for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
