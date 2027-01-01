@@ -43,10 +43,16 @@ window.dashboardTest = (() => {
   if (!root.querySelector(".signals").textContent.includes("aFRR ja") ||
       !root.querySelector(".results").textContent.includes("3 verwerkte dagen")) throw Error("Provider coverage");
   add("second","battery_result",0,{through:new Date().toISOString(),date:"2026-12-19",
-      trading:1,savings:-1,eta_in:0.937,coverage:0.95,history:[{date:"2026-12-18",result:-1}]});
+      trading:1,savings:-1,eta_in:0.937,coverage:0.95,charge_loss_kwh:0.1,
+      discharge_loss_kwh:0.2,standby_kwh:0.3,monthly_tax_credit:{month:"2027-01",amount:1.23},history:[{date:"2026-12-18",result:-1}]});
   card.hass={states,language:"nl-NL"};
   if (!root.querySelector(".battery").textContent.includes("93,7%") ||
       !root.querySelector(".battery").textContent.includes("Meetdekking 95,0%")) throw Error("Battery view");
+  const battery = root.querySelector(".battery").textContent;
+  for (const label of ["Laadverlies","Ontlaadverlies","Omvormerverbruik bij stilstand",
+      "Geschatte energiebelastingcorrectie · januari 2027"]) {
+    if (!battery.includes(label)) throw Error("Missing battery detail: " + label);
+  }
   const periods = Object.fromEntries(["day","month","year"].map((k,i)=>[k,
     {result:i-1,days:1,expected:i+1,first:"2026-12-19",last:"2026-12-19",counts:{final:1,provisional:i}}]));
   add("second","battery_result",0,{through:new Date().toISOString(),periods});

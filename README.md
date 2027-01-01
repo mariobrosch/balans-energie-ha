@@ -239,7 +239,19 @@ Do not add battery savings or charging costs to the grid bill a second time.
 Recorder statistics begin when these sensors are installed. No historic statistics are rewritten.
 
 The optional **BE Mijnbatterij all-in** setting uses the original project's price
-formula in place of manual adjustments. It applies the included 2025–2027 energy
-tax table, 21% VAT and a €0.02/kWh surcharge or deduction. The net-metering option
-adds the energy-tax component to feed-in through 2026. These are tariff assumptions
-for the battery model. For other years, configure manual rates.
+formula in place of manual adjustments. It uses the included 2025–2027 energy tax
+table, 21% VAT and a €0.02/kWh surcharge on imports. The net-metering option adds
+the energy-tax component to feed-in through 2026. From 2027, feed-in uses the bare
+price minus the surcharge excluding VAT, following BE Dashboard 7.9. The Dutch
+calendar date of each quarter determines which terms apply. For other years,
+configure manual rates.
+
+In the all-in preset, the optional battery energy tax credit is a separate monthly
+estimate. It uses measured battery exports × 1.10, capped at measured grid charging
+in the same month. It requires measurement coverage from the start of the month
+and does not enter the earnings or grid cost totals. The amount on the Balans
+bill depends on the supplier's method.
+
+The battery card shows measured AC/DC losses for charging and discharging.
+Standby use is AC draw while the DC meter reads zero. It appears once the
+displayed result has been calculated entirely from quarters with that measurement.

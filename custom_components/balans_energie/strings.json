@@ -190,6 +190,7 @@
         "title": "Balans Energie · Battery calculation",
         "data": {
           "be_all_in": "Use BE Mijnbatterij all-in instead of manual rates",
+          "be_reexport_credit": "BE all-in: estimate battery energy tax credit from 2027",
           "be_net_metering": "BE all-in: net metering through 2026",
           "contract_start": "Contract start"
         }

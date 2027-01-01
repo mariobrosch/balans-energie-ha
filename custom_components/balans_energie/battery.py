@@ -41,6 +41,7 @@ def fit(rows, start, end):
 BE_ENERGY_TAX = {2025: Decimal("0.10154"), 2026: Decimal("0.09161"), 2027: Decimal("0.08802")}
 BE_VAT_FACTOR = Decimal("1.21")
 BE_SURCHARGE = Decimal("0.02")
+BE_REEXPORT_FACTOR = Decimal("1.10")
 
 
 def tariffs(terms, stamp, prices):
@@ -54,10 +55,17 @@ def tariffs(terms, stamp, prices):
         if tax is None:
             raise ValueError("No BE all-in tariff for this year")
         tax_with_vat = tax * BE_VAT_FACTOR
+        export = None
+        if sell is not None:
+            if year >= 2027:
+                export = _amount(sell) - BE_SURCHARGE / BE_VAT_FACTOR
+            else:
+                export = _amount(sell) * BE_VAT_FACTOR - BE_SURCHARGE
+                if term.get("be_net_metering"):
+                    export += tax_with_vat
         return (
-            None if buy is None else _amount(buy)*BE_VAT_FACTOR + BE_SURCHARGE + tax_with_vat,
-            None if sell is None else _amount(sell)*BE_VAT_FACTOR - BE_SURCHARGE
-            + (tax_with_vat if term.get("be_net_metering") and year < 2027 else ZERO),
+            None if buy is None else _amount(buy) * BE_VAT_FACTOR + BE_SURCHARGE + tax_with_vat,
+            export,
             source,
         )
     if term.get("reference"):
@@ -71,6 +79,34 @@ def tariffs(terms, stamp, prices):
     fee, multiplier = _amount(term["fee"]), _amount(term["multiplier"])
     return (None if buy is None else _amount(buy)*multiplier+fee,
             None if sell is None else _amount(sell)*multiplier-fee, source)
+
+
+def monthly_tax_credit(rows, end, terms):
+    """Estimate a credit through the latest measured quarter of its local month."""
+    if not any(term.get("be_reexport_credit") for term in terms):
+        return None
+    day = datetime.fromtimestamp(end - 1, NL).date()
+    tax = BE_ENERGY_TAX.get(day.year)
+    if day.year < 2027 or tax is None:
+        return None
+    first = day.replace(day=1).isoformat()
+    start, _ = day_bounds(first)
+    last = day.isoformat()
+    if not any(term.get("be_all_in") and term.get("be_reexport_credit")
+               and term["from"] <= first
+               and (term.get("until") is None or last < term["until"]) for term in terms):
+        return None
+    charged = exported = ZERO
+    for stamp in range(start, end, 900):
+        row = rows.get(stamp)
+        if (row is None or row.get("covered", 0) < MIN_QUARTER_COVERAGE
+                or "grid_charge" not in row or "battery_export" not in row):
+            return None
+        charged += _amount(row["grid_charge"])
+        exported += _amount(row["battery_export"])
+    volume = min(charged, exported * BE_REEXPORT_FACTOR)
+    return dict(amount=float(volume * tax * BE_VAT_FACTOR), kwh=float(volume), month=first[:7],
+                through=datetime.fromtimestamp(end, NL).isoformat())
 
 
 def opening(rows, anchor, terms, eta, full):
@@ -185,6 +221,10 @@ def calculate(data, now, status=None, days=None, *, resume=None, fit_end=None):
                    estimated=estimated, reference=reference, quarters=len(block), coverage=sums["covered"]/(stop-t),
                    observed_soc=soc, correction=float(delta), cost=float(stock.cost),
                    stock=float(stock.energy), complete=t==day_bounds(label)[0] and stop==midnight)
+        day["charge_loss_kwh"] = max(0, sums["ac_in"] - sums["dc_in"])
+        day["discharge_loss_kwh"] = max(0, sums["dc_out"] - sums["ac_out"])
+        if all("standby_kwh" in q for q in block):
+            day["standby_kwh"] = sum(q["standby_kwh"] for q in block)
         daily.append(day)
         if days is not None:
             days[label] = {k:day[k] for k in ("result","trading","savings","reference","complete","spent","released")}
@@ -255,6 +295,9 @@ def priced_result(data, now, cache, history, archive=None, contract=None, provid
             else:
                 days.update(resumed_days)
                 result = resumed
+    credit = monthly_tax_credit(rows, end, data["terms"])
+    if credit is not None:
+        result["monthly_tax_credit"] = credit
     if not days:
         return result
     start = contract or datetime.fromtimestamp(data["anchor"], NL).date().isoformat()

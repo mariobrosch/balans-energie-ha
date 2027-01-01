@@ -190,6 +190,7 @@
         "title": "Balans Energie · Batterijberekening",
         "data": {
           "be_all_in": "Gebruik BE Mijnbatterij all-in (in plaats van handmatige tarieven)",
+          "be_reexport_credit": "BE all-in: schat de energiebelastingcorrectie voor de thuisbatterij vanaf 2027",
           "be_net_metering": "BE all-in: salderen tot en met 2026",
           "contract_start": "Contractstart"
         }

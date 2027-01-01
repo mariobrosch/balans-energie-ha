@@ -34,6 +34,9 @@ class BatteryTests(unittest.TestCase):
         now = data["generated"]
         result = calculate(data, now)
         self.assertAlmostEqual(result["cycle"], .72)
+        self.assertAlmostEqual(result["previous"]["charge_loss_kwh"], 1.2)
+        self.assertAlmostEqual(result["previous"]["discharge_loss_kwh"], .96)
+        self.assertNotIn("standby_kwh", result)
         self.assertAlmostEqual(result["eta_in"], .9)
         self.assertAlmostEqual(result["eta_out"], .9)
         self.assertAlmostEqual(result["opening_kwh"], 24)
@@ -192,7 +195,7 @@ class BatteryTests(unittest.TestCase):
         prices = [-.10, .20, "history"]
         for date, expected_buy, expected_sell in (
             ("2026-12-31","0.0098481","0.3328481"),
-            ("2027-01-01","0.0055042","0.222"),
+            ("2027-01-01","0.0055042","0.1834710743801652892561983471"),
         ):
             self.assertEqual(tariffs([term],day_bounds(date)[0],prices),
                              (Decimal(expected_buy),Decimal(expected_sell),"history"))
@@ -200,3 +203,27 @@ class BatteryTests(unittest.TestCase):
         self.assertEqual(tariffs([term],day_bounds("2026-12-31")[0],prices)[1],Decimal(".222"))
         with self.assertRaises(ValueError):
             tariffs([term],day_bounds("2028-01-01")[0],prices)
+
+    def test_monthly_tax_credit_requires_complete_month_to_date(self):
+        from custom_components.balans_energie.battery import monthly_tax_credit
+        from custom_components.balans_energie.history import day_bounds
+
+        start, _ = day_bounds("2027-01-01")
+        typical = {"covered": 900, "grid_charge": 0, "battery_export": 0}
+        rows = {
+            start - 900: dict(typical, grid_charge=20),
+            start: dict(typical, grid_charge=1),
+            start + 900: dict(typical, battery_export=.5),
+        }
+        end = start + 1800
+        terms = [{"from": "0001-01-01", "be_all_in": True}]
+        self.assertIsNone(monthly_tax_credit(rows, end, terms))
+        terms[0]["be_reexport_credit"] = True
+        credit = monthly_tax_credit(rows, end, terms)
+        self.assertEqual(credit["month"], "2027-01")
+        self.assertEqual(credit["kwh"], .55)
+        self.assertAlmostEqual(credit["amount"], .55 * .08802 * 1.21)
+        rows[start + 900]["battery_export"] = 2
+        self.assertEqual(monthly_tax_credit(rows, end, terms)["kwh"], 1)
+        rows[start]["covered"] = 600
+        self.assertIsNone(monthly_tax_credit(rows, end, terms))

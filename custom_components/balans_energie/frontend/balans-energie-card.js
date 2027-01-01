@@ -233,6 +233,9 @@ function batteryView(data, config, range, lang) {
       <strong>${money(last)}</strong></div>
     ${a.contract_start ? `<small>${t("Contractstart","Contract start")} · ${label(a.contract_start)} ${/^\d{4}-/.test(a.contract_start)?a.contract_start.slice(0,4):""}</small>` : ""}
     ${periodView(a.periods,range,config,money,lang)}
+    ${numeric(a.monthly_tax_credit?.amount)!==null && /^\d{4}-\d{2}$/.test(a.monthly_tax_credit.month) ?
+      `<div class="detail">${t("Geschatte energiebelastingcorrectie","Estimated energy tax credit")} · ${formatDate(lang,{month:"long",year:"numeric"}).format(new Date(a.monthly_tax_credit.month+"-01T12:00Z"))}
+        <b>${money(a.monthly_tax_credit.amount)}</b></div>`:""}
     ${config.show_earnings ? earningsView(a,money,label,lang):""}
     ${config.show_audit ? auditView(a,money,label,lang):""}
     <div class="summary-grid">
@@ -242,6 +245,9 @@ function batteryView(data, config, range, lang) {
       <div>${t("Voorraadkosten","Stored energy cost")}<b>${money(a.cost)}</b></div>
       <div>${t("Laadrendement","Charging efficiency")}<b>${percent(a.eta_in)}</b></div>
       <div>${t("Ontlaadrendement","Discharging efficiency")}<b>${percent(a.eta_out)}</b></div>
+      ${numeric(a.charge_loss_kwh)!==null ? `<div>${t("Laadverlies","Charging loss")}<b>${number(a.charge_loss_kwh)} kWh</b></div>`:""}
+      ${numeric(a.discharge_loss_kwh)!==null ? `<div>${t("Ontlaadverlies","Discharging loss")}<b>${number(a.discharge_loss_kwh)} kWh</b></div>`:""}
+      ${numeric(a.standby_kwh)!==null ? `<div>${t("Omvormerverbruik bij stilstand","Inverter standby use")}<b>${number(a.standby_kwh)} kWh</b></div>`:""}
       <div>${t("Cyclus incl. opslag","Round trip incl. storage")} · ${percent(a.cycle)}</div>
     </div>
     <div class="battery-days">${days.map(d=>`<div><small>${label(d.date)}</small><b>${money(d.result)}</b></div>`).join("")}</div>

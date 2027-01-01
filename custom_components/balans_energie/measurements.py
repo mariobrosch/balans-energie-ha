@@ -83,6 +83,7 @@ class RecorderMeasurements:
         for side in ("import", "export"):
             terms[side] = [config.get(f"{side}_{k}",0) for k in ("tax","fee","vat")]
         terms["be_all_in"] = self.entry.options.get("be_all_in", False)
+        terms["be_reexport_credit"] = self.entry.options.get("be_reexport_credit", False)
         terms["be_net_metering"] = self.entry.options.get("be_net_metering", True)
         terms["reference"] = not terms["be_all_in"] and not any(terms["import"]+terms["export"])
         # Older cache entries carry only joint coverage, so inspect the first

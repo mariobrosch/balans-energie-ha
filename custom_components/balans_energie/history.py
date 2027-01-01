@@ -52,7 +52,7 @@ def integrate(series, start, end, *, missing=None):
     keys = ("dc", "ac", "grid")
     indices = {k: bisect_right(series[k], start, key=lambda r: r[0]) for k in keys}
     totals = dict.fromkeys(("dc_in", "dc_out", "ac_in", "ac_out", "covered",
-                            "grid_charge", "battery_export", "auxiliary", "grid_in", "grid_out"), 0.)
+                            "grid_charge", "battery_export", "auxiliary", "standby_kwh", "grid_in", "grid_out"), 0.)
     runs = []
     t = start
     while t < end:
@@ -80,6 +80,8 @@ def integrate(series, start, end, *, missing=None):
         totals["grid_out"] += max(0, -grid)
         if dc*ac <= 0:
             totals["auxiliary"] += abs(ac)
+            if dc == 0 and ac < 0:
+                totals["standby_kwh"] -= ac
             continue
         side = "in" if dc < 0 else "out"
         totals["dc_"+side] += abs(dc)

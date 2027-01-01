@@ -151,5 +151,6 @@ class BatteryOptions(config_entries.OptionsFlowWithReload):
             vol.Optional("contract_start", description={"suggested_value":old["contract_start"]}
                          if old.get("contract_start") else {}): DateSelector(),
             vol.Required("be_all_in", default=old.get("be_all_in", False)): bool,
+            vol.Required("be_reexport_credit", default=old.get("be_reexport_credit", False)): bool,
             vol.Required("be_net_metering", default=old.get("be_net_metering", True)): bool,
         }))
